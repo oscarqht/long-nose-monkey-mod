@@ -1,0 +1,30 @@
+{
+  "entity.long_nose_monkey.ambient": {
+    "subtitle": "subtitles.longnosemonkey.entity.long_nose_monkey.ambient",
+    "sounds": [
+      "longnosemonkey:entity/long_nose_monkey/ambient1",
+      "longnosemonkey:entity/long_nose_monkey/ambient2",
+      "longnosemonkey:entity/long_nose_monkey/ambient3"
+    ]
+  },
+  "entity.long_nose_monkey.hurt": {
+    "subtitle": "subtitles.longnosemonkey.entity.long_nose_monkey.hurt",
+    "sounds": [
+      "longnosemonkey:entity/long_nose_monkey/hurt1",
+      "longnosemonkey:entity/long_nose_monkey/hurt2"
+    ]
+  },
+  "entity.long_nose_monkey.death": {
+    "subtitle": "subtitles.longnosemonkey.entity.long_nose_monkey.death",
+    "sounds": [
+      "longnosemonkey:entity/long_nose_monkey/death"
+    ]
+  },
+  "entity.long_nose_monkey.eat": {
+    "subtitle": "subtitles.longnosemonkey.entity.long_nose_monkey.eat",
+    "sounds": [
+      "longnosemonkey:entity/long_nose_monkey/eat1",
+      "longnosemonkey:entity/long_nose_monkey/eat2"
+    ]
+  }
+}

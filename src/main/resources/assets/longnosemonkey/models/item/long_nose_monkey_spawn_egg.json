@@ -1,0 +1,6 @@
+{
+  "parent": "minecraft:item/generated",
+  "textures": {
+    "layer0": "longnosemonkey:item/long_nose_monkey_spawn_egg"
+  }
+}
