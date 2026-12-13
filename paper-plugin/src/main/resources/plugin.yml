@@ -1,0 +1,19 @@
+name: LongNoseMonkey
+version: '${version}'
+main: com.longnosemonkey.paper.LongNoseMonkeyPlugin
+api-version: '1.21'
+description: Long-Nose Monkey for Paper - server-side port of the Fabric mod for vanilla Java and Bedrock (Geyser) clients.
+authors: [long-nose-monkey-mod]
+softdepend: [Geyser-Spigot, floodgate]
+commands:
+  monkey:
+    description: Long-Nose Monkey commands (spawn, egg, pack, count).
+    usage: /monkey <spawn|egg|pack|count>
+    aliases: [longnosemonkey, lnm]
+permissions:
+  longnosemonkey.spawn:
+    description: Spawn monkeys on demand (command and spawn eggs). Players in Creative mode may do this without the permission.
+    default: op
+  longnosemonkey.admin:
+    description: Monkey diagnostics.
+    default: op

@@ -1,0 +1,46 @@
+# Long-Nose Monkey (Paper plugin) configuration.
+
+natural-spawning:
+  enabled: true
+  # Biomes from the Fabric mod (all three jungle variants and mangrove swamps).
+  biomes: [minecraft:jungle, minecraft:sparse_jungle, minecraft:bamboo_jungle, minecraft:mangrove_swamp]
+  group-min: 2
+  group-max: 4
+  # Chance that a newly generated chunk in a matching biome gets a group (vanilla weight 12 among
+  # the jungle's creature spawns works out to roughly 1-2% of chunks).
+  new-chunk-chance: 0.02
+  # Occasional spawns in already explored, loaded jungle chunks around players (capped).
+  periodic:
+    enabled: true
+    interval-ticks: 400
+    chance-per-player: 0.1
+    min-distance: 24
+    max-distance: 64
+    max-nearby: 6
+    nearby-radius: 48
+
+resource-pack:
+  # Java players see the monkey through a resource pack served by this plugin.
+  enabled: true
+  required: true
+  kick-on-decline: true
+  port: 25599
+  # "tailscale" = this machine's Tailscale (100.64.0.0/10) address; literal IPs are allowed too.
+  bind-addresses: [tailscale, 127.0.0.1]
+  # Host put into the pack URL sent to players ("tailscale" or a literal host name / IP).
+  public-host: tailscale
+  # Connections from this machine (MCAI bots, MCAI_Camera) are not sent the pack and keep seeing
+  # a plain wolf in place of the monkey.
+  send-to-loopback-players: false
+  prompt: "The Long-Nose Monkey needs a small resource pack (models, sounds). Please accept it."
+
+java-rig:
+  # Java players with the pack see a jointed display-entity model; animation frames are sent every
+  # N ticks (client interpolates between them).
+  animation-interval-ticks: 2
+  view-distance: 64
+
+bedrock:
+  # Touch-screen Bedrock players get no "Interact" button for apples/melon slices on a monkey;
+  # with this on, hitting a monkey while holding its food (or a dye) feeds it instead of hurting it.
+  feed-by-attack: true

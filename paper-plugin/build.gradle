@@ -1,0 +1,82 @@
+plugins {
+	id 'java'
+}
+
+base {
+	archivesName = 'long-nose-monkey-paper'
+}
+
+repositories {
+	mavenCentral()
+	maven {
+		name = 'PaperMC'
+		url = 'https://repo.papermc.io/repository/maven-public/'
+	}
+	maven {
+		name = 'GeyserMC'
+		url = 'https://repo.opencollab.dev/main/'
+	}
+}
+
+dependencies {
+	compileOnly "io.papermc.paper:paper-api:${project.paper_api_version}"
+	// Geyser is optional at runtime: the bridge class is only loaded when Geyser-Spigot is present.
+	compileOnly "org.geysermc.geyser:api:${project.geyser_api_version}"
+
+	testImplementation "io.papermc.paper:paper-api:${project.paper_api_version}"
+	testImplementation platform('org.junit:junit-bom:5.13.4')
+	testImplementation 'org.junit.jupiter:junit-jupiter'
+	testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+}
+
+java {
+	toolchain {
+		languageVersion = JavaLanguageVersion.of(25)
+	}
+}
+
+tasks.withType(JavaCompile).configureEach {
+	options.encoding = 'UTF-8'
+	options.release = 25
+}
+
+// The Fabric mod's textures, sounds and language file are the single source of truth for both packs.
+def fabricAssets = file('../src/main/resources/assets/longnosemonkey')
+def generatedPacks = layout.buildDirectory.dir('generated/packs')
+
+// Builds the Java resource pack and the Bedrock (Geyser) pack from the shared model table in
+// MonkeyModel plus the Fabric assets. Output zips are deterministic, so their SHA-1 is stable.
+def generatePacks = tasks.register('generatePacks', JavaExec) {
+	dependsOn tasks.named('compileJava')
+	classpath = sourceSets.main.output.classesDirs + configurations.compileClasspath
+	mainClass = 'com.longnosemonkey.paper.pack.PackGenerator'
+	javaLauncher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(25) }
+	inputs.dir(fabricAssets)
+	inputs.files(sourceSets.main.output.classesDirs)
+	inputs.property('version', project.version.toString())
+	outputs.dir(generatedPacks)
+	args fabricAssets.absolutePath, generatedPacks.get().asFile.absolutePath, project.version.toString()
+}
+
+processResources {
+	dependsOn generatePacks
+	def version = project.version
+	inputs.property 'version', version
+	filesMatching('plugin.yml') {
+		expand 'version': version
+	}
+	from(generatedPacks) {
+		include '*.zip', '*.mcpack'
+		into 'packs'
+	}
+}
+
+test {
+	useJUnitPlatform()
+	dependsOn generatePacks
+	systemProperty 'lnm.packs', generatedPacks.get().asFile.absolutePath
+	testLogging {
+		events 'passed', 'failed', 'skipped'
+		exceptionFormat = 'full'
+	}
+}
