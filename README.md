@@ -39,6 +39,18 @@ PASS/FAIL report of that run).
 * Regenerating assets needs only **Python 3.10+** (standard library). `ffmpeg`/`ffprobe` are optional and only used to
   double-check the generated `.ogg` files.
 
+## Download / releases
+
+Every push to `main` (including merged pull requests) runs
+[`.github/workflows/release.yml`](.github/workflows/release.yml): it builds the mod with JDK 25 and publishes a
+[GitHub Release](../../releases) tagged `v<version>+build.<run>` (for example `v1.0.0+build.3`) with
+
+* `long-nose-monkey-<version>.jar` – the mod; put it in `.minecraft/mods` together with Fabric API
+  (requires Fabric Loader 0.20.1+ on Minecraft 26.3)
+* `long-nose-monkey-<version>-sources.jar` – sources, for developers
+
+The base version comes from `version=` in `gradle.properties`; bump it to start a new version line.
+
 ## Build, run, test
 
 ```bash
