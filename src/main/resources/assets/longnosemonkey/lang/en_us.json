@@ -1,0 +1,11 @@
+{
+  "entity.longnosemonkey.long_nose_monkey": "Long-Nose Monkey",
+  "item.longnosemonkey.long_nose_monkey_spawn_egg": "Long-Nose Monkey Spawn Egg",
+  "subtitles.longnosemonkey.entity.long_nose_monkey.ambient": "Long-Nose Monkey honks",
+  "subtitles.longnosemonkey.entity.long_nose_monkey.hurt": "Long-Nose Monkey hurts",
+  "subtitles.longnosemonkey.entity.long_nose_monkey.death": "Long-Nose Monkey dies",
+  "subtitles.longnosemonkey.entity.long_nose_monkey.eat": "Long-Nose Monkey eats",
+  "tag.item.longnosemonkey.long_nose_monkey_food": "Long-Nose Monkey Food",
+  "tag.item.longnosemonkey.long_nose_monkey_breeding_food": "Long-Nose Monkey Breeding Food",
+  "tag.item.longnosemonkey.long_nose_monkey_taming_food": "Long-Nose Monkey Taming Food"
+}

@@ -1,0 +1,52 @@
+PASS  Minecraft's own Ogg decoder (JOrbis) plays ambient1.ogg: 1 channel, 22050 Hz, 17419 samples, peak 0.85
+PASS  Minecraft's own Ogg decoder (JOrbis) plays ambient2.ogg: 1 channel, 22050 Hz, 14111 samples, peak 0.86
+PASS  Minecraft's own Ogg decoder (JOrbis) plays ambient3.ogg: 1 channel, 22050 Hz, 15655 samples, peak 0.86
+PASS  Minecraft's own Ogg decoder (JOrbis) plays hurt1.ogg: 1 channel, 22050 Hz, 6174 samples, peak 0.86
+PASS  Minecraft's own Ogg decoder (JOrbis) plays hurt2.ogg: 1 channel, 22050 Hz, 5292 samples, peak 0.85
+PASS  Minecraft's own Ogg decoder (JOrbis) plays death.ogg: 1 channel, 22050 Hz, 23152 samples, peak 0.87
+PASS  Minecraft's own Ogg decoder (JOrbis) plays eat1.ogg: 1 channel, 22050 Hz, 11245 samples, peak 0.72
+PASS  Minecraft's own Ogg decoder (JOrbis) plays eat2.ogg: 1 channel, 22050 Hz, 11582 samples, peak 0.68
+PASS  sounds.json defines longnosemonkey:entity.long_nose_monkey.ambient
+PASS  sounds.json defines longnosemonkey:entity.long_nose_monkey.hurt
+PASS  sounds.json defines longnosemonkey:entity.long_nose_monkey.death
+PASS  sounds.json defines longnosemonkey:entity.long_nose_monkey.eat
+PASS  the spawn egg is listed in the Spawn Eggs creative tab
+INFO  flat world origin 0, -60, 0
+PASS  right-clicking the ground with the spawn egg spawns exactly one Long-Nose Monkey (found 1)
+PASS  survival: the used spawn egg is consumed (2 -> 1)
+PASS  egg-spawned monkey is a wild adult with 10 HP
+INFO  screenshot 01_adult_wild_three_quarter -> docs/screenshots/01_adult_wild_three_quarter.png
+INFO  screenshot 02_adult_wild_profile_long_nose -> docs/screenshots/02_adult_wild_profile_long_nose.png
+PASS  wild monkey flees from a player rushing at it without food (5.0 -> 15.9 blocks)
+PASS  holding melon/apple calms it and tempts it closer (8.0 -> 2.2 blocks)
+PASS  feeding apples tames the monkey for the feeding player (took 1 apple(s), 1-in-3 chance each)
+PASS  every taming attempt consumes one apple (1 eaten)
+PASS  a tamed monkey has 30 max HP
+PASS  a freshly tamed monkey sits down
+PASS  owner right-click toggles stand / sit
+PASS  default collar colour is red
+INFO  screenshot 04_tamed_sitting_red_collar -> docs/screenshots/04_tamed_sitting_red_collar.png
+PASS  owner can dye the collar (red -> blue, one dye consumed)
+INFO  screenshot 05_tamed_sitting_blue_collar_after_dye -> docs/screenshots/05_tamed_sitting_blue_collar_after_dye.png
+PASS  owner heals the monkey with an apple and a melon slice (18 -> 26 -> 30 HP)
+PASS  tamed monkey walks after its owner (9.0 blocks -> <3.5 in 25 ticks)
+PASS  tamed monkey teleports to a far-away owner (31.7 blocks -> <4 in 3 ticks)
+PASS  owner attacks a pig -> monkey targets it in 1 ticks and bites it within 14 ticks
+PASS  husk hurts the owner -> monkey targets it in 2 ticks and attacks it within 33 ticks
+PASS  feeding melon slices to two wild monkeys makes them breed (baby after 59 ticks)
+PASS  a baby of two wild parents is born wild
+PASS  feeding melon slices to two tamed monkeys makes them breed (baby after 59 ticks)
+PASS  a baby of two tamed parents is born tamed to the feeding owner (collar orange)
+INFO  screenshot 03_baby_next_to_adult -> docs/screenshots/03_baby_next_to_adult.png
+INFO  screenshot 03b_baby_closeup -> docs/screenshots/03b_baby_closeup.png
+PASS  a baby grows into an adult when its age reaches 0
+PASS  minecraft:jungle creature spawn list contains the monkey (weight 12)
+PASS  minecraft:sparse_jungle creature spawn list contains the monkey (weight 12)
+PASS  minecraft:bamboo_jungle creature spawn list contains the monkey (weight 12)
+PASS  minecraft:mangrove_swamp creature spawn list contains the monkey (weight 12)
+PASS  the monkey does not spawn in plains
+INFO  monkeys generated naturally within 160 blocks of minecraft:jungle 1728, 64, -1280: 0
+INFO  monkeys generated naturally within 160 blocks of minecraft:sparse_jungle 1472, 64, -1856: 6
+PASS  Long-Nose Monkeys spawn naturally in a jungle (6 found, via world generation)
+INFO  photographing naturally spawned monkey at 1502, 63, -1838 on minecraft:grass_block in minecraft:sparse_jungle from 1502.0 64.5 -1835.0
+INFO  screenshot 06_natural_spawn_in_jungle -> docs/screenshots/06_natural_spawn_in_jungle.png

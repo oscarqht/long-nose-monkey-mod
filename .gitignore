@@ -1,3 +1,29 @@
 .worktrees
 .alpha-bro
 .raft
+
+# gradle
+.gradle/
+build/
+out/
+classes/
+
+# fabric dev runs
+run/
+
+# IDEs
+.idea/
+*.iml
+.vscode/
+bin/
+.classpath
+.project
+.settings/
+
+# macOS / python
+.DS_Store
+__pycache__/
+
+# java
+hs_err_*.log
+replay_*.log
