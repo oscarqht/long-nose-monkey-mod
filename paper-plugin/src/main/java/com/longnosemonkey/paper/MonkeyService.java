@@ -132,8 +132,6 @@ public final class MonkeyService implements Listener {
 	private void prepareNew(final Wolf wolf, final boolean baby) {
 		wolf.getPersistentDataContainer().set(MonkeyKeys.MONKEY, PersistentDataType.BYTE, (byte) 1);
 		wolf.setSilent(true);
-		wolf.customName(NAME);
-		wolf.setCustomNameVisible(false);
 		wolf.setCollarColor(DyeColor.RED);
 		setMaxHealth(wolf, MonkeyRules.WILD_MAX_HEALTH);
 		wolf.setHealth(MonkeyRules.WILD_MAX_HEALTH);
@@ -157,6 +155,10 @@ public final class MonkeyService implements Listener {
 		this.registry.put(wolf.getUniqueId(), collarState(wolf));
 		this.states.put(wolf.getUniqueId(), new State(wolf, -this.random.nextInt(MonkeyRules.AMBIENT_INTERVAL)));
 		wolf.setSilent(true);
+		if (NAME.equals(wolf.customName())) {
+			// 1.0.0 named every monkey, which Bedrock shows on hover; names are now only used at death.
+			wolf.customName(null);
+		}
 		applyGoals(wolf);
 		this.rigs.create(wolf, collarState(wolf));
 	}
@@ -561,6 +563,32 @@ public final class MonkeyService implements Listener {
 		Location pl = p.getLocation(), wl = wolf.getLocation();
 		return MonkeyRules.isFrightening(wolf.isTamed(), holdingFood(p), p.isSprinting(), motion[0], motion[1],
 			wl.getX() - pl.getX(), wl.getZ() - pl.getZ());
+	}
+
+	/**
+	 * Monkeys carry no name (Bedrock would show it on hover), so vanilla death messages would say
+	 * "Wolf". Name the monkey only for the instant it, or a player it hits, dies; cleared next tick.
+	 */
+	private void nameForDeathMessage(final Wolf wolf) {
+		if (wolf.customName() != null) {
+			return;
+		}
+		wolf.customName(NAME);
+		Bukkit.getScheduler().runTask(this.plugin, () -> {
+			if (wolf.isValid() && NAME.equals(wolf.customName())) {
+				wolf.customName(null);
+			}
+		});
+	}
+
+	@EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+	public void onLethalDamage(final EntityDamageEvent event) {
+		if (event.getEntity() instanceof Wolf wolf && isMonkey(wolf) && wolf.getHealth() - event.getFinalDamage() <= 0) {
+			nameForDeathMessage(wolf);
+		} else if (event instanceof EntityDamageByEntityEvent byEntity && byEntity.getDamager() instanceof Wolf wolf && isMonkey(wolf)
+			&& event.getEntity() instanceof LivingEntity victim && victim.getHealth() - event.getFinalDamage() <= 0) {
+			nameForDeathMessage(wolf);
+		}
 	}
 
 	@EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)

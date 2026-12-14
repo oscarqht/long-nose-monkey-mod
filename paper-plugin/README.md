@@ -60,6 +60,7 @@ Requires Java 25 (provisioned by Gradle) and Paper **26.3** (built against 26.3 
 
 - Java players see no leash rope and no custom name tag on the monkey model (the wolf carrying them is hidden from them). Leads and name tags still work.
 - On Bedrock the monkey's hitbox is the wolf's (0.6 x 0.85 instead of 0.7 x 1.0).
+- Monkeys carry no custom name, so Bedrock shows no label when you look at one (since 1.0.1; older monkeys are cleaned up when they load). A name tag you apply yourself is shown as usual. Death messages still say "Long-Nose Monkey": the name is set only for the tick in which a monkey, or something it kills, dies.
 - Geyser's entity API is marked experimental; it is tested against Geyser 2.12.2 build 1333.
 
 ## End-to-end tests (`e2e/`)

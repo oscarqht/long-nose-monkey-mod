@@ -109,6 +109,23 @@ class PackGeneratorTest {
 		assertTrue(new String(files.get("texts/en_US.lang"), StandardCharsets.UTF_8).contains("entity.longnosemonkey:long_nose_monkey.name=Long-Nose Monkey"));
 	}
 
+	/** Mojang's own wolf: Java (-1, 13.5, -7) pivot is Bedrock [-1, 10.5, -7]; Java xRot pi/2 is Bedrock 90. */
+	@Test
+	void bedrockGeometryUsesVanillaAxisConventions() {
+		var bones = new java.util.HashMap<String, Map<String, Object>>();
+		@SuppressWarnings("unchecked")
+		var geo = (List<Map<String, Object>>) PackGenerator.geometry().get("minecraft:geometry");
+		@SuppressWarnings("unchecked")
+		var list = (List<Map<String, Object>>) geo.get(0).get("bones");
+		list.forEach(b -> bones.put((String) b.get("name"), b));
+		assertArrayEquals(new float[] {-3.5F, 11.0F, -3.0F}, (float[]) bones.get("right_arm").get("pivot"));
+		// the tail hangs backwards: same sign as the Java rest rotation (0.55 rad)
+		assertEquals(31.513F, ((float[]) bones.get("tail").get("rotation"))[0], 0.01F);
+		assertEquals(-11.459F, ((float[]) bones.get("body").get("rotation"))[0], 0.01F);
+		String anims = com.google.gson.JsonParser.parseString(new com.google.gson.Gson().toJson(PackGenerator.animations())).toString();
+		assertTrue(anims.contains("\"right_leg\":{\"rotation\":[-90.0,8.594,0.0]"), anims);
+	}
+
 	@Test
 	void zipsAreDeterministic() throws IOException {
 		Map<String, byte[]> files = Map.of("b.txt", "b".getBytes(), "a.txt", "a".getBytes());

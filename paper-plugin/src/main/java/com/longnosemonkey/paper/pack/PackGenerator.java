@@ -260,14 +260,17 @@ public final class PackGenerator {
 		return ordered("format_version", "1.10.0", "minecraft:client_entity", Map.of("description", description));
 	}
 
-	/** Java model space to Bedrock: x mirrored, y up from the feet (24 px), z unchanged. */
+	/**
+	 * Java model space to Bedrock, following Mojang's own conversions (e.g. the vanilla wolf): x and z
+	 * unchanged, y measured up from the feet (24 px). Rotations keep the Java values (in degrees).
+	 */
 	static Map<String, Object> geometry() {
 		List<Object> bones = new ArrayList<>();
 		for (Part part : MonkeyModel.PARTS) {
 			float[] pivot = part.absolutePivot();
 			float minX = pivot[0] + part.bx, minY = pivot[1] + part.by, minZ = pivot[2] + part.bz;
 			Map<String, Object> cube = ordered(
-				"origin", new float[] {-(minX + part.w), 24.0F - (minY + part.h), minZ},
+				"origin", new float[] {minX, 24.0F - (minY + part.h), minZ},
 				"size", new int[] {part.w, part.h, part.d},
 				"uv", new int[] {part.u, part.v});
 			if (part.mirror) {
@@ -277,9 +280,9 @@ public final class PackGenerator {
 			if (part.parent != null) {
 				bone.put("parent", part.parent.id);
 			}
-			bone.put("pivot", new float[] {-pivot[0] + 0.0F, 24.0F - pivot[1], pivot[2]});
+			bone.put("pivot", new float[] {pivot[0], 24.0F - pivot[1], pivot[2]});
 			if (part.restXRot != 0.0F) {
-				bone.put("rotation", new float[] {round(-part.restXRot * RAD_TO_DEG), 0.0F, 0.0F});
+				bone.put("rotation", new float[] {round(part.restXRot * RAD_TO_DEG), 0.0F, 0.0F});
 			}
 			bone.put("cubes", List.of(cube));
 			bones.add(bone);
@@ -305,32 +308,33 @@ public final class PackGenerator {
 	}
 
 	/**
-	 * Bedrock animations are additive to the rest pose and use degrees; Java x/y rotations flip sign
-	 * (x is mirrored), z keeps its sign. Positions: java (x, y, z) offsets become (-x, -y, z).
+	 * Bedrock animations are additive to the rest pose and use degrees with the same signs as the Java
+	 * model (vanilla wolf: Java body xRot = pi/2 is Bedrock 90; leg swing is +cos in both).
+	 * Positions: Java (x, y, z) offsets become (x, -y, z) because Bedrock's y points up.
 	 */
 	static Map<String, Object> animations() {
 		String notSitting = "(1.0 - query.is_sitting)";
 		Map<String, Object> idle = ordered(
 			"head", rot("query.target_x_rotation", "query.target_y_rotation", sinT(0.045, 0, 0.05)),
-			"nose", rot("-" + sinT(0.09, 0, 0.06), "0", sinT(0.067, 0, 0.07)),
-			"nose_tip", rot("-(" + sinT(0.09, 0.8, 0.12) + " + " + cosStride(2, 0, 0.25) + ")", "0", sinT(0.067, 0.5, 0.1)),
-			"tail", rot("-" + sinT(0.06, 0, 0.08) + " * " + notSitting, "0", sinT(0.08, 0, 0.12) + " + " + cosStride(1, 0, 0.45)),
-			"tail_tip", rot("-" + sinT(0.06, 1.0, 0.15) + " * " + notSitting, "0", "0"));
+			"nose", rot(sinT(0.09, 0, 0.06), "0", sinT(0.067, 0, 0.07)),
+			"nose_tip", rot(sinT(0.09, 0.8, 0.12) + " + " + cosStride(2, 0, 0.25), "0", sinT(0.067, 0.5, 0.1)),
+			"tail", rot(sinT(0.06, 0, 0.08) + " * " + notSitting, "0", sinT(0.08, 0, 0.12) + " + " + cosStride(1, 0, 0.45)),
+			"tail_tip", rot(sinT(0.06, 1.0, 0.15) + " * " + notSitting, "0", "0"));
 		Map<String, Object> walk = ordered(
-			"right_arm", rot("-" + cosStride(1, 0, 1.1), "0", "0"),
-			"left_arm", rot("-" + cosStride(1, Math.PI, 1.1), "0", "0"),
-			"right_leg", rot("-" + cosStride(1, Math.PI, 1.2), "0", "0"),
-			"left_leg", rot("-" + cosStride(1, 0, 1.2), "0", "0"),
-			"body", rot("-" + sinT(0.1, 0, 0.015), "0", "0"));
+			"right_arm", rot(cosStride(1, 0, 1.1), "0", "0"),
+			"left_arm", rot(cosStride(1, Math.PI, 1.1), "0", "0"),
+			"right_leg", rot(cosStride(1, Math.PI, 1.2), "0", "0"),
+			"left_leg", rot(cosStride(1, 0, 1.2), "0", "0"),
+			"body", rot(sinT(0.1, 0, 0.015), "0", "0"));
 		Map<String, Object> sit = ordered(
-			"body", rotPos(-(-1.1F - MonkeyModel.BODY_PITCH) * RAD_TO_DEG, 0, 0, 0, -4.0F, 0.5F),
+			"body", rotPos((-1.1F - MonkeyModel.BODY_PITCH) * RAD_TO_DEG, 0, 0, 0, -4.0F, 0.5F),
 			"head", rotPos(0, 0, 0, 0, -0.5F, 3.0F),
-			"right_arm", rotPos(0.15F * RAD_TO_DEG, 0, 0.08F * RAD_TO_DEG, 0, 0, 1.5F),
-			"left_arm", rotPos(0.15F * RAD_TO_DEG, 0, -0.08F * RAD_TO_DEG, 0, 0, 1.5F),
-			"right_leg", rotPos(90.0F, -0.15F * RAD_TO_DEG, 0, 0, -5.5F, -2.5F),
-			"left_leg", rotPos(90.0F, 0.15F * RAD_TO_DEG, 0, 0, -5.5F, -2.5F),
-			"tail", rotPos(-(1.35F - MonkeyModel.TAIL_PITCH) * RAD_TO_DEG, 0, 0, 0, -9.0F, -1.3F),
-			"tail_tip", rotPos(-(-0.2F - MonkeyModel.TAIL_TIP_PITCH) * RAD_TO_DEG, 0, 0, 0, 0, 0));
+			"right_arm", rotPos(-0.15F * RAD_TO_DEG, 0, 0.08F * RAD_TO_DEG, 0, 0, 1.5F),
+			"left_arm", rotPos(-0.15F * RAD_TO_DEG, 0, -0.08F * RAD_TO_DEG, 0, 0, 1.5F),
+			"right_leg", rotPos(-90.0F, 0.15F * RAD_TO_DEG, 0, 0, -5.5F, -2.5F),
+			"left_leg", rotPos(-90.0F, -0.15F * RAD_TO_DEG, 0, 0, -5.5F, -2.5F),
+			"tail", rotPos((1.35F - MonkeyModel.TAIL_PITCH) * RAD_TO_DEG, 0, 0, 0, -9.0F, -1.3F),
+			"tail_tip", rotPos((-0.2F - MonkeyModel.TAIL_TIP_PITCH) * RAD_TO_DEG, 0, 0, 0, 0, 0));
 		// Geyser renders baby wolves at 0.5 scale; the Java baby head is 0.75, i.e. 1.5x relative.
 		Map<String, Object> baby = ordered("head", ordered("scale", 1.5));
 		String prefix = "animation.longnosemonkey.long_nose_monkey.";
