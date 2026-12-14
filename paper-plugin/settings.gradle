@@ -1,0 +1,8 @@
+plugins {
+	// Lets Gradle provision the Java 25 toolchain that Paper 26.3 needs (same as the Fabric build).
+	id 'org.gradle.toolchains.foojay-resolver-convention' version '1.0.0'
+}
+
+// Standalone build (not included from the root settings.gradle) so the Fabric build and its
+// release workflow are unaffected. Run it with: ./gradlew -p paper-plugin build
+rootProject.name = 'long-nose-monkey-paper'
