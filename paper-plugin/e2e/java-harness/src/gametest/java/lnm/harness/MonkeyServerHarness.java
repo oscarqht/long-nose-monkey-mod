@@ -20,6 +20,7 @@ import net.minecraft.world.phys.Vec3;
  * Joins the Paper sandbox (-Dlnm.server=host:port) as an unmodded client, accepts the server
  * resource pack and screenshots the Long-Nose Monkey scenarios. Scenario commands run as the
  * (opped) player; -Dlnm.jungle="x z" is a jungle location for the natural-spawn shot.
+ * -Dlnm.scenario=habitat runs {@link HabitatScenario} (family photos in the jungle) instead.
  */
 public class MonkeyServerHarness implements FabricClientGameTest {
 	private ClientGameTestContext ctx;
@@ -37,6 +38,11 @@ public class MonkeyServerHarness implements FabricClientGameTest {
 		context.waitFor(mc -> mc.player != null && mc.level != null, 20 * 120);
 		context.waitTicks(100); // resource pack download + reload
 		log("joined; server packs: " + this.ctx.computeOnClient(mc -> mc.getDownloadedPackSource().toString()));
+		if ("habitat".equals(System.getProperty("lnm.scenario"))) {
+			new HabitatScenario(context).run();
+			log("done");
+			return;
+		}
 
 		cmd("gamemode creative");
 		cmd("time set 6000");

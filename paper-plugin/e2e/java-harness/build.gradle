@@ -18,11 +18,14 @@ java { sourceCompatibility = JavaVersion.VERSION_25; targetCompatibility = JavaV
 
 // -Plnm.server=host:port (connect over the Tailscale address so the server sends the resource pack)
 // -Plnm.jungle="x z" (a jungle location for the natural-spawn screenshot)
+// -Plnm.scenario=habitat -Plnm.habitats="x z label;x z label" (family photo session in jungle biomes)
 loom {
 	runs {
 		clientGameTest {
 			vmArg "-Dlnm.server=${providers.gradleProperty('lnm.server').getOrElse('127.0.0.1:25565')}"
 			vmArg "-Dlnm.jungle=${providers.gradleProperty('lnm.jungle').getOrElse('')}"
+			vmArg "-Dlnm.scenario=${providers.gradleProperty('lnm.scenario').getOrElse('')}"
+			vmArg "-Dlnm.habitats=${providers.gradleProperty('lnm.habitats').getOrElse('')}"
 		}
 	}
 }
