@@ -206,7 +206,12 @@ public final class MonkeyService implements Listener {
 	public void onRemoveFromWorld(final EntityRemoveFromWorldEvent event) {
 		UUID uuid = event.getEntity().getUniqueId();
 		if (this.states.remove(uuid) != null) {
-			this.rigs.remove(uuid);
+			// entities cannot be removed while the world is unloading/removing another one
+			Bukkit.getScheduler().runTask(this.plugin, () -> {
+				if (!this.states.containsKey(uuid)) {
+					this.rigs.remove(uuid);
+				}
+			});
 		}
 	}
 
@@ -253,6 +258,9 @@ public final class MonkeyService implements Listener {
 			if (this.random.nextInt(1000) < s.ambient++) {
 				s.ambient = -MonkeyRules.AMBIENT_INTERVAL;
 				play(wolf, "ambient", MonkeyRules.SOUND_VOLUME, voicePitch(wolf));
+			}
+			if (!this.rigs.has(wolf.getUniqueId()) && !wolf.isDead()) {
+				this.rigs.create(wolf, collarState(wolf));
 			}
 			if (this.tick % 20 == 0 && wolf.isAngry()) {
 				wolf.setAngry(false);

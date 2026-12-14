@@ -1,0 +1,11 @@
+pluginManagement {
+	repositories {
+		maven { name = 'Fabric'; url = 'https://maven.fabricmc.net/' }
+		mavenCentral()
+		gradlePluginPortal()
+	}
+}
+plugins { id 'org.gradle.toolchains.foojay-resolver-convention' version '1.0.0' }
+// Standalone e2e harness: a vanilla 26.3 client (Fabric Loader + Fabric API for the client-gametest
+// driver only, no monkey mod) that joins a Paper server and screenshots the plugin's monkeys.
+rootProject.name = 'lnm-java-harness'

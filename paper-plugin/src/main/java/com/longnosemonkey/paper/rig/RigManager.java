@@ -192,7 +192,9 @@ public final class RigManager {
 			this.hitboxToWolf.remove(rig.hitbox.getUniqueId());
 		}
 		for (Entity e : rig.entities()) {
-			e.remove();
+			if (e.isValid()) {
+				e.remove();
+			}
 		}
 	}
 

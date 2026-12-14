@@ -1,0 +1,71 @@
+# Long-Nose Monkey for Paper (server-side, no client mods)
+
+A Paper plugin port of the Fabric mod in this repository. Unmodded **Java** and **Bedrock (Geyser)**
+players see and play with the Long-Nose Monkey; nobody installs anything.
+
+| | How it works |
+|---|---|
+| Gameplay | Each monkey is a vanilla **wolf** tagged `longnosemonkey:monkey` (PDC). The wolf's own taming, sitting, follow/teleport, defending, collar, breeding and baby logic is reused; the plugin swaps the wolf-only parts for the Fabric mod's behaviour. Ordinary wolves are untouched. |
+| Bedrock | Geyser's entity API spawns tagged wolves as the custom entity `longnosemonkey:long_nose_monkey`, using a Bedrock pack that is built from the same model table and registered with Geyser automatically. |
+| Java | Players who loaded the monkey resource pack get an animated display-entity model plus a clickable hitbox, and the wolf is hidden for them. The plugin serves the pack itself over HTTP. |
+| Clients without the pack | MCAI bots/camera on loopback, or anyone before the pack loads, see a plain wolf (never untextured boxes). |
+
+## Gameplay (matches the Fabric mod)
+
+- **Wild:** 10 HP, skittish (flees players who sprint or walk at it unless they hold an apple or melon slice), tempted by apples and melon slices, panics when hit and never fights back.
+- **Taming:** apples, 1 in 3 per apple; hearts on success, smoke on failure. A tamed monkey sits down, gets 30 HP, follows its owner, teleports back when 12+ blocks away, and defends its owner.
+- **Owner interactions:** right-click toggles sit/stand. Apples (+8 HP) and melon slices (+4 HP) heal. Any dye recolours the collar (default red).
+- **Breeding:** melon slices, wild or tame. The baby is tamed only when both parents are; babies grow up, and feeding them melon speeds that up.
+- **Sounds:** monkey ambient, hurt, death and eat sounds with subtitles, plus block step sounds. The underlying wolf is silent.
+- **Natural spawning:** jungle, sparse jungle, bamboo jungle and mangrove swamp, in groups of 2-4 on the ground (never on the leaf canopy). This happens in newly generated chunks and occasionally (capped) around players.
+- **On-demand spawning (operators or anyone in Creative):** `/monkey spawn [wild|baby|tamed] [count] [spawn | x y z [world]]`, `/monkey egg [count]` (the spawn egg also works in dispensers and on a monkey to get a baby).
+
+Other commands: `/monkey pack` re-sends the Java pack; `/monkey count` (operators) shows the status, Geyser registration and pack URL/SHA-1.
+
+## Build
+
+```sh
+./gradlew -p paper-plugin build      # plugin jar: paper-plugin/build/libs/long-nose-monkey-paper-<version>.jar
+```
+
+The build generates both packs (`generatePacks`) from `MonkeyModel` and the Fabric assets in
+`src/main/resources/assets/longnosemonkey`, embeds them in the jar, and runs the unit tests. It is a
+standalone Gradle build, so the root Fabric build and its release workflow are unchanged.
+Requires Java 25 (provisioned by Gradle) and Paper **26.3** (built against 26.3 build 277).
+
+## Install
+
+1. Stop the server and copy the jar into `plugins/`.
+2. Geyser (`plugins/Geyser-Spigot/config.yml`): set `gameplay.enable-custom-content: true`. Keep
+   `force-resource-packs: true`. Nothing needs to be copied into `packs/`: the plugin registers its
+   Bedrock pack with Geyser on startup.
+3. Start the server. The log should show:
+   - `[LongNoseMonkey] Serving Java resource pack (...) as http://<tailscale-ip>:25599/longnosemonkey-<sha1>.zip`
+   - `[LongNoseMonkey] Registered Bedrock custom entity longnosemonkey:long_nose_monkey` and `[Geyser-Spigot] Registered 1 custom entities`
+4. Java players are asked to accept the pack on join. It is **required**: declining it kicks the
+   player. If the download fails, the player stays connected, sees wolves, and can retry with `/monkey pack`.
+
+## Configuration (`plugins/LongNoseMonkey/config.yml`)
+
+- `resource-pack.port` (25599): the HTTP port for the Java pack.
+- `bind-addresses` (`[tailscale, 127.0.0.1]`): where the pack is served. `tailscale` means this machine's 100.64.0.0/10 address.
+- `public-host`: the host put into the pack URL.
+- `send-to-loopback-players: false`: keeps the pack away from local MCAI bots and the camera.
+- `required` and `kick-on-decline`: control whether the pack is mandatory and what happens when a player declines it.
+- `natural-spawning.*`: biomes, group size, new-chunk chance and the periodic spawning cap.
+- `java-rig.animation-interval-ticks` (2): how often animation frames are sent (the client interpolates between them).
+- `bedrock.feed-by-attack: true`: Geyser shows no "Interact" button for apples or melon on a wolf on touch screens, so a Bedrock player who *hits* a monkey while holding its food (or a dye) feeds it instead.
+
+## Known limitations
+
+- Java players see no leash rope and no custom name tag on the monkey model (the wolf carrying them is hidden from them). Leads and name tags still work.
+- On Bedrock the monkey's hitbox is the wolf's (0.6 x 0.85 instead of 0.7 x 1.0).
+- Geyser's entity API is marked experimental; it is tested against Geyser 2.12.2 build 1333.
+
+## End-to-end tests (`e2e/`)
+
+- `setup-sandbox.sh <live-paper-dir> <sandbox-dir> <plugin-jar>`: builds a throwaway server. It copies only the Paper, Geyser and Floodgate JARs; worlds and keys are never copied.
+- `sandbox-ctl.sh <dir> start|stop|cmd|log`: controls the sandbox server.
+- `bedrock-check.mjs`: a headless Bedrock client (bedrock-protocol). It downloads the monkey pack and checks its SHA-256, checks that the entity identifier and collar property are registered, and logs `AddEntity` packets.
+- `java-harness/`: an unmodded 26.3 client (Fabric Loader/API only, used as the test driver) that joins the sandbox, accepts the pack and takes screenshots:
+  `./gradlew -p paper-plugin/e2e/java-harness runClientGameTest -Plnm.server=<tailscale-ip>:25570 -Plnm.jungle="x z"`.
