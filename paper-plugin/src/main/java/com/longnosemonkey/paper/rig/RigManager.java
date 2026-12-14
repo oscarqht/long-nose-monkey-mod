@@ -18,6 +18,7 @@ import org.bukkit.Color;
 import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.World;
+import org.bukkit.block.Block;
 import org.bukkit.entity.Display;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.Interaction;
@@ -57,6 +58,8 @@ public final class RigManager {
 		float walkSpeed, walkPos;
 		double lastX, lastZ;
 		int collarState = -1;
+		/** Last light sent to the part displays ((block << 4) | sky), -1 = none yet. */
+		int light = -1;
 		boolean baby;
 		int deathTicks;
 
@@ -144,6 +147,7 @@ public final class RigManager {
 			rig.anchor.addPassenger(rig.parts[i]);
 		}
 		rig.collarState = collarState;
+		updateLight(rig);
 		rig.hitbox = world.spawn(base, Interaction.class, h -> {
 			common(h, owner);
 			h.setResponsive(true);
@@ -247,6 +251,7 @@ public final class RigManager {
 				rig.anchor.setShadowRadius(0.45F * (baby ? 0.5F : 1.0F));
 			}
 			if (animate && hasViewerNear(loc)) {
+				updateLight(rig);
 				Matrix4f[] m = matrices(rig);
 				for (int i = 0; i < m.length; i++) {
 					if (!m[i].equals(rig.sent[i], 1.0E-4F)) {
@@ -260,6 +265,24 @@ public final class RigManager {
 			}
 		}
 		dead.forEach(this::remove);
+	}
+
+	/**
+	 * Display entities are lit at their own position, which for the rig is the monkey's feet: inside
+	 * mud, soul sand and other blocks lower than a full cube that point has no light and the monkey
+	 * renders black. Light the parts like a vanilla mob instead, from the monkey's eyes.
+	 */
+	private static void updateLight(final Rig rig) {
+		Block probe = rig.wolf.getEyeLocation().getBlock();
+		int block = probe.getLightFromBlocks(), sky = probe.getLightFromSky();
+		int packed = block << 4 | sky;
+		if (packed != rig.light) {
+			rig.light = packed;
+			Display.Brightness brightness = new Display.Brightness(block, sky);
+			for (ItemDisplay part : rig.parts) {
+				part.setBrightness(brightness);
+			}
+		}
 	}
 
 	private boolean hasViewerNear(final Location loc) {
