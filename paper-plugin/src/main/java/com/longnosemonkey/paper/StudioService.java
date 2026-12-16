@@ -1,0 +1,191 @@
+package com.longnosemonkey.paper;
+
+import com.destroystokyo.paper.event.entity.EntityAddToWorldEvent;
+import com.destroystokyo.paper.event.entity.EntityRemoveFromWorldEvent;
+import com.longnosemonkey.CreaturePack;
+import com.longnosemonkey.CreaturePack.Spec;
+import io.papermc.paper.event.player.PrePlayerAttackEntityEvent;
+import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
+import org.bukkit.*;
+import org.bukkit.attribute.Attribute;
+import org.bukkit.entity.*;
+import org.bukkit.event.*;
+import org.bukkit.event.entity.*;
+import org.bukkit.event.player.*;
+import org.bukkit.inventory.*;
+import org.bukkit.persistence.PersistentDataType;
+import org.bukkit.plugin.java.JavaPlugin;
+import org.joml.Matrix4f;
+
+final class StudioService implements Listener {
+    private final JavaPlugin plugin;
+    private final NamespacedKey key;
+    private final Map<String, Spec> specs = new LinkedHashMap<>();
+    private final Map<UUID, String> species = new ConcurrentHashMap<>();
+    private final Map<UUID, Rig> rigs = new HashMap<>();
+    private final Map<UUID, Wolf> targets = new HashMap<>();
+    private Viewers viewers;
+    private record Rig(Wolf wolf, ItemDisplay display, Interaction hit) { }
+
+    StudioService(JavaPlugin plugin) {
+        this.plugin = plugin;
+        key = new NamespacedKey(plugin, "studio");
+        for (Spec s : CreaturePack.load(plugin.getDataFolder().toPath().resolve("creatures.json"))) specs.put(s.id(), s);
+    }
+    void registerGeyser() {
+        if (!specs.isEmpty()) StudioGeyser.register(plugin, specs.keySet(), species);
+    }
+    void enable(Viewers viewers) {
+        this.viewers = viewers;
+        plugin.getCommand("creature").setExecutor((sender, cmd, label, args) -> {
+            if (sender instanceof Player p && args.length == 1 && specs.containsKey(args[0])) spawn(p.getLocation(), specs.get(args[0]), false);
+            else sender.sendMessage("/creature " + String.join(" | ", specs.keySet()));
+            return true;
+        });
+        if (specs.isEmpty()) return;
+        Bukkit.getPluginManager().registerEvents(this, plugin);
+        for (World w : Bukkit.getWorlds()) w.getEntitiesByClass(Wolf.class).forEach(this::track);
+        Bukkit.getScheduler().runTaskTimer(plugin, this::tick, 1L, 2L);
+    }
+    private Spec spec(Wolf w) {
+        String id = w.getPersistentDataContainer().get(key, PersistentDataType.STRING);
+        return id == null ? null : specs.get(id);
+    }
+    private void spawn(Location loc, Spec s, boolean baby) {
+        loc.getWorld().spawn(loc, Wolf.class, w -> {
+            w.getPersistentDataContainer().set(key, PersistentDataType.STRING, s.id());
+            if (baby) w.setBaby();
+            w.getAttribute(Attribute.MAX_HEALTH).setBaseValue(s.health());
+            w.getAttribute(Attribute.MOVEMENT_SPEED).setBaseValue(s.speed());
+            w.setHealth(s.health());
+            species.put(w.getUniqueId(), s.id());
+        });
+    }
+    @EventHandler public void natural(CreatureSpawnEvent e) {
+        if (e.getSpawnReason()!=CreatureSpawnEvent.SpawnReason.NATURAL || !(e.getEntity() instanceof Animals)) return;
+        Location loc = e.getLocation();
+        if (Math.random() > .08 || rigs.size() >= 64) return;
+        var choices = specs.values().stream().filter(s -> s.habitat().equals(loc.getBlock().getBiome().getKey().getKey())).toList();
+        if (!choices.isEmpty()) Bukkit.getScheduler().runTask(plugin, () -> spawn(loc, choices.get(new Random().nextInt(choices.size())), false));
+    }
+    @EventHandler public void added(EntityAddToWorldEvent e) {
+        if (e.getEntity() instanceof Wolf w && spec(w)!=null) {
+            species.put(w.getUniqueId(), spec(w).id());
+            Bukkit.getScheduler().runTask(plugin, () -> { if (w.isValid()) track(w); });
+        }
+    }
+    private void track(Wolf w) {
+        Spec s = spec(w);
+        if (s == null || rigs.containsKey(w.getUniqueId())) return;
+        species.put(w.getUniqueId(), s.id());
+        var display = w.getWorld().spawn(w.getLocation(), ItemDisplay.class, d -> {
+            d.setPersistent(false);
+            d.setVisibleByDefault(false);
+            d.setTeleportDuration(2);
+            d.setItemDisplayTransform(ItemDisplay.ItemDisplayTransform.NONE);
+            ItemStack item = new ItemStack(Material.PAPER);
+            item.editMeta(meta -> meta.setItemModel(new NamespacedKey("studio", s.id())));
+            d.setItemStack(item);
+        });
+        var hit = w.getWorld().spawn(w.getLocation(), Interaction.class, h -> {
+            h.setVisibleByDefault(false);
+            h.setPersistent(false);
+            h.setResponsive(true);
+        });
+        var rig = new Rig(w, display, hit);
+        rigs.put(w.getUniqueId(), rig);
+        targets.put(hit.getUniqueId(), w);
+        Bukkit.getOnlinePlayers().forEach(p -> show(p, rig));
+    }
+    private void show(Player p, Rig r) {
+        if (viewers.isBedrock(p)) return;
+        p.hideEntity(plugin, r.wolf);
+        p.showEntity(plugin, r.display);
+        p.showEntity(plugin, r.hit);
+    }
+    @EventHandler public void join(PlayerJoinEvent e) {
+        Bukkit.getScheduler().runTask(plugin, () -> rigs.values().forEach(r -> show(e.getPlayer(), r)));
+    }
+    private void tick() {
+        for (Rig r : rigs.values()) {
+            Wolf w = r.wolf;
+            Spec s = spec(w);
+            var loc = w.getLocation();
+            loc.setPitch(0);
+            r.display.teleport(loc);
+            r.hit.teleport(loc);
+            float scale = w.isAdult() ? 1 : .55f;
+            if (r.hit.getInteractionHeight() != s.height()*scale || r.display.getTransformation().getScale().x()!=4*scale) {
+                r.hit.setInteractionWidth(s.width()*scale);
+                r.hit.setInteractionHeight(s.height()*scale);
+                r.display.setTransformationMatrix(new Matrix4f().scale(4*scale));
+            }
+            if (s.temperament().equals("Hostile") && !w.isTamed() && w.getTarget()==null) {
+                for (Player p : loc.getNearbyPlayers(12)) if (p.getGameMode()==GameMode.SURVIVAL) { w.setTarget(p); break; }
+            }
+        }
+    }
+    @EventHandler public void target(EntityTargetLivingEntityEvent e) {
+        if (e.getEntity() instanceof Wolf w && spec(w)!=null && spec(w).temperament().equals("Passive") && e.getTarget()!=null) e.setCancelled(true);
+    }
+    @EventHandler(ignoreCancelled=true) public void attack(PrePlayerAttackEntityEvent e) {
+        Wolf w = targets.get(e.getAttacked().getUniqueId());
+        if (w!=null) { e.setCancelled(true); e.getPlayer().attack(w); }
+    }
+    @EventHandler public void interact(PlayerInteractEntityEvent e) {
+        Entity clicked = e.getRightClicked();
+        Wolf w = clicked instanceof Wolf wolf ? wolf : targets.get(clicked.getUniqueId());
+        if (w==null || spec(w)==null || e instanceof PlayerInteractAtEntityEvent) return;
+        e.setCancelled(true);
+        if (e.getHand()!=EquipmentSlot.HAND) return;
+        var player = e.getPlayer();
+        var item = player.getInventory().getItemInMainHand();
+        var s = spec(w);
+        if (!w.isTamed() && item.getType()==Material.matchMaterial(s.tame())) {
+            w.setOwner(player);
+            w.setTarget(null);
+            w.getAttribute(Attribute.MAX_HEALTH).setBaseValue(s.health());
+            w.setHealth(s.health());
+        } else if (w.getAge()==0 && item.getType()==Material.matchMaterial(s.breed())) {
+            for (Entity other : w.getNearbyEntities(5, 3, 5)) {
+                if (other instanceof Wolf mate && spec(mate)==s && mate.getAge()==0 && mate.getLoveModeTicks()>0) {
+                    spawn(w.getLocation(), s, true);
+                    w.setAge(6000);
+                    mate.setAge(6000);
+                    mate.setLoveModeTicks(0);
+                    if (player.getGameMode()!=GameMode.CREATIVE) item.subtract();
+                    return;
+                }
+            }
+            w.setLoveModeTicks(600);
+        } else {
+            if (player.equals(w.getOwner()) && item.getType().isAir()) w.setSitting(!w.isSitting());
+            return;
+        }
+        if (player.getGameMode()!=GameMode.CREATIVE) item.subtract();
+    }
+    @EventHandler public void breed(EntityBreedEvent e) {
+        if ((e.getMother() instanceof Wolf m && spec(m)!=null) || (e.getFather() instanceof Wolf f && spec(f)!=null)) e.setCancelled(true);
+    }
+    @EventHandler public void death(EntityDeathEvent e) {
+        if (e.getEntity() instanceof Wolf w && spec(w)!=null) {
+            e.getDrops().clear();
+            if (!spec(w).drop().equals("none")) e.getDrops().add(new ItemStack(Material.matchMaterial(spec(w).drop())));
+        }
+    }
+    @EventHandler public void removed(EntityRemoveFromWorldEvent e) {
+        if (e.getEntity() instanceof Wolf w) remove(w.getUniqueId());
+    }
+    private void remove(UUID id) {
+        species.remove(id);
+        Rig r = rigs.remove(id);
+        if (r!=null) {
+            targets.remove(r.hit.getUniqueId());
+            r.hit.remove();
+            r.display.remove();
+            Bukkit.getOnlinePlayers().forEach(p -> p.showEntity(plugin, r.wolf));
+        }
+    }
+    void close() { List.copyOf(rigs.keySet()).forEach(this::remove); }
+}

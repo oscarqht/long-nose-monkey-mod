@@ -80,3 +80,5 @@ test {
 		exceptionFormat = 'full'
 	}
 }
+
+sourceSets.main.java.srcDir '../shared/java'

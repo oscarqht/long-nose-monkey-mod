@@ -1,0 +1,11 @@
+com.longnosemonkey.paper.pack.PackGeneratorTest: 6 tests, 0 failures, 0 errors, 0 skipped
+com.longnosemonkey.paper.model.MonkeyModelTest: 5 tests, 0 failures, 0 errors, 0 skipped
+com.longnosemonkey.paper.MonkeyRulesTest: 5 tests, 0 failures, 0 errors, 0 skipped
+com.longnosemonkey.paper.StudioPackTest: 2 tests, 0 failures, 0 errors, 0 skipped
+Bedrock.mcaddon: archive integrity OK
+Fabric-loader.jar: archive integrity OK
+Paper-loader.jar: archive integrity OK
+Fabric.zip: archive integrity OK
+Paper.zip: archive integrity OK
+Fabric game test: 44 checks passed. Sample definitions match tested profile.
+No live AI call or Paper/Geyser/standalone Bedrock gameplay test. Browser run uses a local provider fixture.

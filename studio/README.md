@@ -1,0 +1,53 @@
+# Minecraft Creature Studio
+
+A separate Next.js app. Neither Gradle build needs Node. From the repository root with a current Node release (tested on Node 26) and npm:
+
+```sh
+cd studio
+npm ci --include=dev
+npm run dev
+```
+
+Open the local address Next prints. For production use `npm run build` then `npm start` on a trusted host. Use HTTPS outside localhost. The Node route is required; static hosting is insufficient. Restrict access to trusted users and avoid logging request bodies at proxies.
+
+## Create a pack
+
+Start with Mosswing, Ember Fox and Frostfin. Select a creature or use **+** for a new starter. Chat replaces only the selected entry. Try “Turn this into a purple forest glider with a forked tail” then “Give it 32 health and make it tameable with apples.” Shift+Enter inserts a newline. New chat clears that creature’s messages, not the model. Duplicate before experimenting; removing an entry is immediate. The latest pack is saved in this browser, not synced between devices. Reload clears chats, references and API keys. Export before clearing site data.
+
+**Basics** shows the stable spawn ID. Rename changes the display name, not this ID. Change numeric fields and press Tab or click away to apply. Width and height describe collision, not visual size. **Parts** edits a cuboid’s size, center, palette slot and motion. Positions are absolute pixel centers (16 pixels/block, +Y up, +Z forward); animation inherits the parent transform. Ask chat to add or reparent parts. **Behavior** selects food, temperament, natural spawning and a single drop. `manual` disables natural spawning and `none` disables the corresponding item action. Drag to orbit, right-drag to pan, scroll to zoom and use the focus icon to reset. The playback bar includes baby scale when breeding is enabled and Fly when wing parts exist.
+
+## Provider settings
+
+Click **Alpha** in the header. Select Alpha, OpenAI or Custom, enter a trusted Chat Completions base or full URL for Custom, then supply a key. Changing endpoints clears the key. Requests use same-origin `POST /api/generate` with `endpoint`, `key`, optional `model` and `messages`. The route adapts Voxelume’s provider transport and streaming parser. It forwards credentials per request; no key is stored on the server, saved in browser storage or included in the pack. Earlier messages and references for the selected creature are resent to the chosen provider; start a new chat before switching if necessary.
+
+- Alpha defaults to `https://ai.alpha.insea.io/openai/v1`, OpenAI to `https://api.openai.com/v1`. Use a model supporting high reasoning and, for references, image input. A blank override uses the Voxelume defaults and retries the provider-qualified model ID once for Alpha or Custom on a model/ambiguous 404. Set `VOXELUME_ALPHA_MODEL`, `VOXELUME_OPENAI_MODEL` or `VOXELUME_CUSTOM_MODEL` to pin a model; an explicit UI override wins. Private providers require the exact `VOXELUME_PRIVATE_ENDPOINT` on the server (except the default Alpha endpoint). HTTP is limited to loopback.
+- Up to 10 PNG/JPEG/WebP references per chat, 8 MiB each, 24 MiB total JSON request including base64 overhead. Resize images or start a new chat if needed. Streaming requests accept NDJSON progress; a provider explicitly rejecting streaming gets a non-stream retry. There is a 240-second provider deadline. Failed or invalid output leaves the last valid model in place. Edit the prompt or settings and send again.
+- [Schema](src/model.ts): v1, 1–16 unique species, 1–48 ordered cuboids each, six palette slots. AI replies are JSON with `message` and a complete `creature`; the app validates before committing and preserves the selected ID. Textures use deterministic pixel variation, not arbitrary painted skins. No scripts are loaded from a definition.
+
+## Install one whole pack
+
+Back up worlds first. Use one active studio pack per installation. Stop the game/server before replacing definitions, keep resource and definition files together, and restart. Removing registered species can lose existing entities. Both Java loaders include the original monkey: **replace**, do not install alongside another copy of the same mod/plugin. With no definitions the studio loaders are inactive.
+
+### Fabric — Java 26.3, Java runtime 25
+
+1. Install Fabric Loader 0.20.1 and Fabric API 0.169.0+26.3. Put [Fabric-loader.jar](../outputs/Fabric-loader.jar) in `mods/` on server and clients, or once in single-player.
+2. Extract the outer [Fabric sample](../outputs/Fabric.zip). Place identical `creatures.json` in each `config/` and enable `studio-java.zip` under each client’s `resourcepacks/`.
+3. Use `/summon studio:mosswing` or another ID. Native tameable animals use configured attributes, collision, biome spawning, offspring, drops and animated bones. Empty-hand owner interaction toggles sitting. No custom Java spawn egg.
+
+### Paper — Java 26.3 build 277, Java runtime 25
+
+1. Put [Paper-loader.jar](../outputs/Paper-loader.jar) in `plugins/`. For Bedrock clients install Geyser-Spigot 2.12.2 with the custom entity API (repo target build 1333); configure Floodgate as appropriate. See [plugin setup](../paper-plugin/README.md).
+2. Extract the outer [Paper sample](../outputs/Paper.zip). Put `creatures.json` and **unexpanded** `studio-geyser.zip` in `plugins/LongNoseMonkey/`. Geyser registers the latter at server load. Java players must separately enable `studio-java.zip` in `resourcepacks/` or receive it via server resource-pack distribution. The existing monkey pack alone does not include studio species. No Java client mod is needed.
+3. Restart and run `/creature mosswing` as an operator (`longnosemonkey.spawn`). `/creature` lists IDs. Use the main hand to tame; feed two nearby same-species adults to breed. The plugin uses tagged wolves for movement, world collision and persistence. Natural spawning samples matching animal spawns, not Fabric biome weights. Wolves retain sounds and some instincts; hostile targeting focuses on nearby survival players. Java uses a scaled static item model with a separate interaction box; Geyser uses the animated resource geometry and wolf metadata. Bedrock interaction prompts, size and poses may differ.
+
+### Standalone Bedrock
+
+Open the [Bedrock sample](../outputs/Bedrock.mcaddon) in Minecraft Bedrock (manifest minimum 1.21.0). Activate the imported behavior and resource packs together in a test world, and use a creative spawn egg or `/summon studio:mosswing`. No plugin or Geyser required. Biome tags, breeding, taming, AI and loot use native Bedrock components. Do not combine copies with overlapping IDs. Check the content log if import fails.
+
+All three targets use ground navigation. Flight is a winged preview, not aerial pathfinding. Animation curves, lighting, AI and pixel UV sampling are approximations across engines. Test in a disposable world before use on a live server.
+
+## Reproduce verification
+
+From `studio/`: `npm run check`, `npm test`, `npm run build`. `SAMPLES=1 npm test` rewrites the three sample archives in `../outputs/`. Run `npx playwright install chromium` then `npm run browser` (or set `CHROMIUM` to the installed executable). It starts isolated loopback servers on 34982/34983 using an OpenAI-compatible fixture, writes screenshots and records `../build/workflow.webm`. It does not use a real API key. The [recording](../outputs/workflow.mp4) is an MP4 conversion of that browser run.
+
+From the repo root: `./gradlew build`, `./gradlew -p paper-plugin test build`. For the sample game test, extract the Fabric sample as above under `build/run/clientGameTest/` (config and resourcepacks), enable `file/studio-java.zip` in that test profile’s options and set `enableVsync:false` if macOS stalls on buffer swap. Run `./gradlew runClientGameTest -x deleteGameTestRunDir` so Gradle does not erase the fixture. Look for three **Studio: construct** entries in the report; a normal clean game test without that config checks the monkey only. The added checks instantiate mobs with their health and offspring type; they do not verify every behavior or appearance.

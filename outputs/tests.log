@@ -1,0 +1,16 @@
+> test
+> tsx --test test.ts
+
+✔ reject duplicate IDs, broken hierarchy, executable fields and invalid bounds (3.030041ms)
+✔ split UTF8 and incomplete stream (0.877625ms)
+✔ Bedrock multi-creature roundtrip (111.187042ms)
+✔ Fabric multi-creature roundtrip (69.630917ms)
+✔ Paper multi-creature roundtrip (82.020625ms)
+ℹ tests 5
+ℹ suites 0
+ℹ pass 5
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 468.385917

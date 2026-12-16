@@ -31,6 +31,7 @@ import org.bukkit.plugin.java.JavaPlugin;
 public final class LongNoseMonkeyPlugin extends JavaPlugin implements Listener {
 	private MonkeyRegistry registry;
 	private GeyserBridge geyser;
+	private StudioService studio;
 	private Viewers viewers;
 	private RigManager rigs;
 	private SpawnEggs eggs;
@@ -44,6 +45,7 @@ public final class LongNoseMonkeyPlugin extends JavaPlugin implements Listener {
 
 	@Override
 	public void onLoad() {
+		this.studio = new StudioService(this);
 		this.registry = new MonkeyRegistry(getDataFolder().toPath().resolve("monkeys.txt"));
 		try {
 			this.registry.load();
@@ -55,6 +57,7 @@ public final class LongNoseMonkeyPlugin extends JavaPlugin implements Listener {
 				Path bedrockPack = extract("packs/" + PackGenerator.BEDROCK_PACK, getDataFolder().toPath().resolve(PackGenerator.BEDROCK_PACK));
 				this.geyser = new GeyserBridge(this.registry, getLogger());
 				this.geyser.register(this, bedrockPack);
+				this.studio.registerGeyser();
 			} catch (IOException | RuntimeException | LinkageError e) {
 				this.geyser = null;
 				getLogger().log(Level.SEVERE, "Geyser integration failed; Bedrock players will see plain wolves", e);
@@ -80,6 +83,7 @@ public final class LongNoseMonkeyPlugin extends JavaPlugin implements Listener {
 		saveDefaultConfig();
 		var config = getConfig();
 		this.viewers = new Viewers(this, this.geyser);
+		this.studio.enable(this.viewers);
 		this.rigs = new RigManager(this.viewers, config.getInt("java-rig.animation-interval-ticks", 2), config.getDouble("java-rig.view-distance", 64));
 		this.eggs = new SpawnEggs(this);
 		this.service = new MonkeyService(this, this.registry, this.rigs, this.viewers, this.geyser, this.eggs, config.getBoolean("bedrock.feed-by-attack", true));
@@ -147,6 +151,7 @@ public final class LongNoseMonkeyPlugin extends JavaPlugin implements Listener {
 
 	@Override
 	public void onDisable() {
+		if (this.studio != null) this.studio.close();
 		if (this.rigs != null) {
 			this.rigs.removeAll();
 		}

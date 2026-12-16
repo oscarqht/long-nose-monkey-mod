@@ -120,6 +120,13 @@ public class LongNoseMonkeyClientGameTest implements FabricClientGameTest {
 			context.waitTicks(10);
 			List<UUID> fromEgg = server.computeOnServer(s -> monkeysNear(s.overworld(), Vec3.atCenterOf(origin), 8).stream().map(LongNoseMonkey::getUUID).toList());
 			int eggsLeft = server.computeOnServer(s -> player(s).getMainHandItem().getCount());
+			com.longnosemonkey.StudioMob.TYPES.forEach((type, spec) -> {
+				this.check(server.computeOnServer(s -> {
+					var mob = type.create(s.overworld(), EntitySpawnReason.COMMAND);
+					return mob != null && mob.getMaxHealth() == spec.health()
+						&& mob.getBreedOffspring(s.overworld(), mob).getType() == type;
+				}), "Studio: construct " + spec.id() + " with configured health and same-species offspring");
+			});
 			this.check(fromEgg.size() == 1, "right-clicking the ground with the spawn egg spawns exactly one Long-Nose Monkey (found " + fromEgg.size() + ")");
 			this.check(eggsLeft == 1, "survival: the used spawn egg is consumed (2 -> " + eggsLeft + ")");
 			if (fromEgg.isEmpty()) {

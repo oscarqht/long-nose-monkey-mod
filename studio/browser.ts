@@ -1,0 +1,248 @@
+import { chromium } from "playwright";
+import { createServer } from "node:http";
+import { spawn } from "node:child_process";
+import { setTimeout as pause } from "node:timers/promises";
+import assert from "node:assert/strict";
+import { sample } from "./src/model";
+import { unzipSync, strFromU8 } from "fflate";
+import { readFileSync } from "node:fs";
+async function run() {
+  let calls = 0,
+    streamed = false,
+    rejected = false,
+    context = false,
+    image = false;
+  const host = "127.0.0.1",
+    url = "http://127.0.0.1:34982",
+    endpoint = "http://127.0.0.1:34983/v1";
+  const fixture = createServer(async (req, res) => {
+    let raw = "";
+    for await (const chunk of req) raw += chunk;
+    const { model, messages, stream } = JSON.parse(raw);
+    if (!model.includes("::")) {
+      res.writeHead(404, { "content-type": "application/json" });
+      res.end(JSON.stringify({ error: { message: "model not found" } }));
+      return;
+    }
+    const c = sample(2);
+    c.name = "Moonwing";
+    c.colors[0] = "#b19ae8";
+    if (calls === 1 && stream) {
+      rejected = true;
+      res.writeHead(400, { "content-type": "application/json" });
+      res.end(JSON.stringify({ error: { param: "stream" } }));
+      return;
+    }
+    calls++;
+    if (calls === 1) image = raw.includes("data:image/png");
+    if (calls >= 2) {
+      context =
+        context ||
+        (messages.length === 4 && messages[0].content.includes("Moonwing"));
+      c.colors[3] = "#ffb533";
+      c.tame = "carrot";
+      c.parts
+        .filter((p) => p.motion === "wing")
+        .forEach((p) => (p.size[0] = 16));
+    }
+    const content =
+      calls === 3
+        ? "invalid"
+        : JSON.stringify({
+            message:
+              calls === 1
+                ? "Moonwing is ready with lilac scales and icy wings."
+                : "Widened the wings, added gold tips and changed taming to carrots.",
+            creature: c,
+          });
+    if (calls === 1) {
+      streamed = stream;
+      res.writeHead(200, { "content-type": "text/event-stream" });
+      for (let i = 0; i < content.length; i += 690) {
+        res.write(
+          "data: " +
+            JSON.stringify({
+              choices: [{ delta: { content: content.slice(i, i + 690) } }],
+            }) +
+            "\n\n",
+        );
+        await pause(400);
+      }
+      res.end("data: [DONE]\n\n");
+    } else {
+      await pause(650);
+      res.setHeader("content-type", "application/json");
+      res.end(JSON.stringify({ choices: [{ message: { content } }] }));
+    }
+  });
+  const browser = await chromium.launch({
+    executablePath: process.env.CHROMIUM,
+    args: ["--enable-unsafe-swiftshader"],
+  });
+  await new Promise<void>((ok) => fixture.listen(34983, host, ok));
+  const next = spawn(
+    process.execPath,
+    ["node_modules/next/dist/bin/next", "start", "-H", host, "-p", "34982"],
+    {
+      env: { ...process.env, VOXELUME_PRIVATE_ENDPOINT: endpoint },
+      stdio: "inherit",
+    },
+  );
+  try {
+    for (let i = 0; i < 50; i++) {
+      if (await fetch(url).catch(() => false)) break;
+      await pause(200);
+    }
+    const viewport = { width: 1440, height: 900 },
+      ctx = await browser.newContext({
+        viewport,
+        recordVideo: { dir: "../build/recordings", size: viewport },
+      }),
+      page = await ctx.newPage(),
+      video = page.video()!,
+      issues: string[] = [];
+    page.on("pageerror", (e) => {
+      issues.push(e.message);
+      console.error(e.message);
+    });
+    page.setDefaultTimeout(9000);
+    const shot = async (name: string) => {
+        await pause(450);
+        await page.screenshot({ path: "../outputs/" + name + ".png" });
+      },
+      title = (x: string) => page.getByTitle(x, { exact: true }).click(),
+      click = (x: string) =>
+        page.getByRole("button", { name: x, exact: true }).click(),
+      send = async (text: string) => {
+        await page.locator("textarea").fill(text);
+        await pause(480);
+        await title("Send");
+      };
+    await page.goto(url);
+    await page.waitForSelector("canvas");
+    await shot("dark");
+    await title("Provider settings");
+    await page.locator("select").last().selectOption("Custom");
+    await page.getByLabel("Endpoint").fill(endpoint);
+    await shot("settings");
+    await page.getByLabel("API key").fill("fixture-only");
+    await click("Done");
+    await page.locator("input[type=file]").setInputFiles({
+      name: "palette.png",
+      mimeType: "image/png",
+      buffer: Buffer.from(
+        unzipSync(
+          unzipSync(readFileSync("../outputs/Fabric.zip"))["studio-java.zip"],
+        )["assets/studio/textures/entity/frostfin.png"],
+      ),
+    });
+    await send("Design a lilac forest dragon called Moonwing.");
+    await page.getByText(/Shaping/).waitFor();
+    await shot("progress");
+    await page.getByRole("heading", { name: "Moonwing" }).waitFor();
+    await shot("generated");
+    await send("Wider wings with gold tips. Tame it with carrots.");
+    await page.getByText(/Widened/).waitFor();
+    assert.ok(image && context && streamed && rejected);
+    console.log(
+      "PASS real Next route, fixture model fallback, image, SSE, non-stream refinement and history",
+    );
+    await click("Fly");
+    await pause(950);
+    await title("Playback");
+    const canvas = page.locator("canvas"),
+      before = await canvas.screenshot();
+    await page.mouse.move(640, 450);
+    await page.mouse.down();
+    await page.mouse.move(850, 515, { steps: 24 });
+    await page.mouse.up();
+    await pause(600);
+    const after = await canvas.screenshot();
+    assert.ok(!before.equals(after));
+    await page.mouse.wheel(0, 260);
+    await pause(600);
+    assert.ok(!after.equals(await canvas.screenshot()));
+    await title("Reset camera");
+    await title("Playback");
+    await click("Walk");
+    await click("Adult ↕");
+    await shot("baby");
+    await click("Baby ↕");
+    await click("Sit");
+    await title("Ground grid");
+    await title("Lighting");
+    await title("Lighting");
+    await title("Ground grid");
+    await click("Idle");
+    console.log(
+      "PASS camera orbit, zoom, reset, grid, lighting, playback and variants",
+    );
+    await page.getByLabel("Health").fill("42");
+    await page.keyboard.press("Tab");
+    await click("Parts");
+    await page.getByLabel("Body part").selectOption("head");
+    await page.getByLabel("X", { exact: true }).first().fill("16");
+    await page.keyboard.press("Tab");
+    assert.equal(
+      await page.getByLabel("X", { exact: true }).first().inputValue(),
+      "16",
+    );
+    await shot("parts");
+    await click("Behavior");
+    assert.equal(await page.getByLabel("Taming item").inputValue(), "carrot");
+    await title("Theme");
+    await shot("light");
+    await send("Try another variation");
+    await page.locator("article [role=alert]").waitFor();
+    await shot("recovery");
+    assert.equal(await page.locator("h1").innerText(), "Moonwing");
+    await title("Send");
+    await page.locator("article [role=alert]").waitFor({ state: "hidden" });
+    await page
+      .getByText(/Widened/)
+      .last()
+      .waitFor();
+    await page.waitForFunction(
+      () => document.querySelectorAll(".assistant").length === 3,
+    );
+    await click("Basics");
+    await page.getByLabel("Health").fill("42");
+    await page.keyboard.press("Tab");
+    await page.getByText("Ember Fox", { exact: false }).first().click();
+    assert.equal(await page.getByLabel("Health").inputValue(), "24");
+    await shot("switch");
+    await title("Duplicate");
+    await title("Remove");
+    await title("Add creature");
+    await title("Remove");
+    await title("New chat");
+    await click("Export pack");
+    await shot("export");
+    for (const name of ["Paper + Geyser", "Fabric", "Bedrock"]) {
+      const promise = page.waitForEvent("download");
+      await click(name);
+      const down = await promise;
+      const files = unzipSync(readFileSync(await down.path()));
+      if (name !== "Bedrock") {
+        const raw = strFromU8(files["creatures.json"]);
+        assert.equal(JSON.parse(raw).creatures[0].health, 42);
+        assert.ok(!raw.includes("fixture-only"));
+      } else assert.ok(files["Woodland-BP.mcpack"]);
+    }
+    assert.deepEqual(issues, []);
+    console.log(
+      "PASS invalid output, retry, editing, isolation, collection, both themes and three downloads",
+    );
+    await pause(800);
+    await ctx.close();
+    await video.saveAs("../build/workflow.webm");
+  } finally {
+    next.kill();
+    fixture.close();
+    await browser.close();
+  }
+}
+run().catch((e) => {
+  console.error(e);
+  process.exitCode = 1;
+});
