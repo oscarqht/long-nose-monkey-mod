@@ -1,4 +1,5 @@
 "use client";
+import { uuidV4 } from "../src/uuid";
 import { useState, useRef, useEffect } from "react";
 import {
   Boxes,
@@ -126,7 +127,7 @@ export default function Studio() {
       {
         ...(copy ? c : sample(1)),
         name: copy ? c.name.slice(0, 30) + " Copy" : "New Creature",
-        id: "mob_" + crypto.randomUUID().slice(0, 8),
+        id: "mob_" + uuidV4().slice(0, 8),
       },
     ]);
     switchTo(list.length);

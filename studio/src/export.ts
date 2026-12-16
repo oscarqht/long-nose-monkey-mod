@@ -1,3 +1,4 @@
+import { uuidV4 } from "./uuid";
 import { strToU8, zipSync } from "fflate";
 import { encode } from "fast-png";
 import { Creature, pack, pixels } from "./model";
@@ -14,7 +15,7 @@ function manifest(type: string, uuid: string, dependency?: string) {
       version,
       min_engine_version: [1, 21, 0],
     },
-    modules: [{ type, uuid: crypto.randomUUID(), version }],
+    modules: [{ type, uuid: uuidV4(), version }],
     dependencies: dependency ? [{ uuid: dependency, version }] : undefined,
   });
 }
@@ -296,9 +297,9 @@ export function bundle(
     r: Files = {},
     b: Files = {},
     j: Files = {},
-    uuid = crypto.randomUUID();
+    uuid = uuidV4();
   r["manifest.json"] = manifest("resources", uuid);
-  b["manifest.json"] = manifest("data", crypto.randomUUID(), uuid);
+  b["manifest.json"] = manifest("data", uuidV4(), uuid);
   j["pack.mcmeta"] = json({
     pack: { description: "Creature Studio", min_format: 97, max_format: 97 },
   });
