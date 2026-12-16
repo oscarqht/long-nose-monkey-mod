@@ -3,7 +3,14 @@ import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
 import { unzipSync, strFromU8 } from "fflate";
 import { decode } from "fast-png";
-import { sample, pack, parseReply, pixels, sampleRotation } from "./src/model";
+import {
+  sample,
+  pack,
+  parseReply,
+  pixels,
+  sampleRotation,
+  surfaceOffsets,
+} from "./src/model";
 import { bundle, fabricJar } from "./src/export";
 import { readPlan } from "./src/plan-stream";
 const creatures = [sample(), sample(1), sample(2)];
@@ -109,6 +116,11 @@ for (const target of ["Bedrock", "Fabric", "Paper"] as const)
         pixels(c),
       );
       if (bed) {
+        const bones = json(assets[`models/entity/${id}.geo.json`])[
+          "minecraft:geometry"
+        ][0].bones;
+        const paw = c.parts.findIndex((p) => p.id === "left_front_paw");
+        assert.equal(bones[paw].cubes[0].inflate, 1 / 64);
         const bp = unzipSync(outer["Woodland-BP.mcpack"]);
         assert.equal(
           json(bp["manifest.json"]).dependencies[0].uuid,
@@ -127,6 +139,15 @@ for (const target of ["Bedrock", "Fabric", "Paper"] as const)
         );
       }
       if (target === "Paper") {
+        const paw = c.parts.findIndex((p) => p.id === "left_front_paw");
+        const element = json(assets[`assets/studio/models/item/${id}.json`])
+          .elements[paw];
+        assert.ok(
+          Math.abs(
+            (element.to[0] - element.from[0]) * 4 -
+              (c.parts[paw].size[0] + 2 / 64),
+          ) < 1e-6,
+        );
         assert.equal(
           json(assets[`assets/studio/models/item/${id}.json`]).elements.length,
           c.parts.length,
@@ -260,4 +281,24 @@ test("Fabric JAR contains the mod entrypoints, embedded pack and named spawn egg
   }
   if (process.env.SAMPLES)
     writeFileSync("../outputs/woodland-Fabric.jar", bytes);
+});
+
+test("separate ear and paw surfaces without moving pivots or touching neighbors", () => {
+  const { parts } = sample(1);
+  const before = structuredClone(parts);
+  const offsets = surfaceOffsets(parts);
+  for (const part of parts.filter((p) => /_(ear|paw)$/.test(p.id))) {
+    const parent = parts.find((p) => p.id === part.parent)!;
+    assert.ok(offsets.get(part)! > offsets.get(parent)!);
+  }
+  assert.deepEqual(parts, before);
+  const body = parts[0];
+  const adjacent = {
+    ...body,
+    at: [body.size[0], body.at[1], body.at[2]] as typeof body.at,
+  };
+  assert.deepEqual(
+    [...surfaceOffsets([body, adjacent, { ...body }, { ...body }]).values()],
+    [0, 0, 1 / 64, 2 / 64],
+  );
 });

@@ -1,7 +1,7 @@
 import { uuidV4 } from "./uuid";
 import { strToU8, strFromU8, unzipSync, zipSync } from "fflate";
 import { encode } from "fast-png";
-import { Creature, pack, pixels } from "./model";
+import { Creature, pack, pixels, surfaceOffsets } from "./model";
 type Files = Record<string, Uint8Array>;
 const json = (x: unknown) => strToU8(JSON.stringify(x));
 function manifest(type: string, uuid: string, dependency?: string) {
@@ -19,7 +19,12 @@ function manifest(type: string, uuid: string, dependency?: string) {
     dependencies: dependency ? [{ uuid: dependency, version }] : undefined,
   });
 }
-function bedrock(c: Creature, r: Files, b: Files) {
+function bedrock(
+  c: Creature,
+  r: Files,
+  b: Files,
+  offsets: ReturnType<typeof surfaceOffsets>,
+) {
   const { id, parts, breed, tame, temperament } = c,
     identifier = "studio:" + id,
     geometry = "geometry.studio." + id,
@@ -74,6 +79,7 @@ function bedrock(c: Creature, r: Files, b: Files) {
         {
           origin: pivot.map((x, i) => x - p.size[i] / 2),
           size: p.size,
+          inflate: offsets.get(p),
           uv: [0, p.color * 64],
         },
       ],
@@ -399,7 +405,8 @@ export function bundle(
     j[
       `assets/studio/textures/${target === "Paper" ? "item" : "entity"}/${id}.png`
     ] = r[`textures/entity/${id}.png`] = texture;
-    bedrock(c, r, b);
+    const offsets = surfaceOffsets(c.parts);
+    bedrock(c, r, b, offsets);
     if (target === "Paper") {
       // Rigid descendants share their closest animated ancestor's display.
       const groups = new Map<string, Creature["parts"]>([[id, c.parts]]);
@@ -430,7 +437,9 @@ export function bundle(
           },
           elements: parts.map((p) => {
             const point = (s: number) =>
-              p.at.map((v, i) => 8 + (v + (s * p.size[i]) / 2) / 4);
+              p.at.map(
+                (v, i) => 8 + (v + s * (p.size[i] / 2 + offsets.get(p)!)) / 4,
+              );
             return {
               from: point(-1),
               to: point(1),

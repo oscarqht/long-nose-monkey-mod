@@ -115,6 +115,29 @@ export const creature = z
   }, "Use one animation per state, one track per existing part, and enable taming for sitting.");
 export type Creature = z.infer<typeof creature>;
 export type Part = Creature["parts"][number];
+// Parent-first order gives later details priority. Expand only the rendered
+// shell, never the pivot, UV dimensions or saved model. Mirror in StudioRenderer.
+export function surfaceOffsets(parts: Part[]) {
+  const offsets = new Map<Part, number>();
+  for (const part of parts) {
+    let offset = 0;
+    for (const [other, layer] of offsets) {
+      const distance = part.at.map((v, i) => Math.abs(v - other.at[i]));
+      if (distance.some((d, i) => d >= (part.size[i] + other.size[i]) / 2))
+        continue; // Disjoint or merely touching, not overlapping.
+      if (
+        distance.some(
+          (d, i) =>
+            Math.abs(d - Math.abs(part.size[i] - other.size[i]) / 2) < 0.0001,
+        )
+      )
+        offset = Math.max(offset, layer + 1 / 64);
+    }
+    offsets.set(part, offset);
+  }
+  return offsets;
+}
+
 export const pack = z
   .strictObject({
     version: z.literal(1),
