@@ -3,10 +3,57 @@ import assert from "node:assert/strict";
 import { writeFileSync } from "node:fs";
 import { unzipSync, strFromU8 } from "fflate";
 import { decode } from "fast-png";
-import { sample, pack, parseReply, pixels } from "./src/model";
+import { sample, pack, parseReply, pixels, sampleRotation } from "./src/model";
 import { bundle } from "./src/export";
 import { readPlan } from "./src/plan-stream";
 const creatures = [sample(), sample(1), sample(2)];
+creatures[0].animations = [
+  {
+    name: "Curious tilt",
+    trigger: "idle",
+    seconds: 2,
+    tracks: [
+      {
+        part: "head",
+        frames: [
+          [0, 0, 0],
+          [0, 0, 30],
+          [0, 0, 0],
+          [0, 0, -30],
+        ],
+      },
+    ],
+  },
+  {
+    name: "Strut",
+    trigger: "walk",
+    seconds: 1,
+    tracks: [
+      {
+        part: "head",
+        frames: [
+          [15, 12, 0],
+          [-15, -12, 0],
+        ],
+      },
+      ...creatures[0].parts
+        .filter((p) => p.motion === "leg")
+        .map((p) => ({
+          part: p.id,
+          frames: [
+            [30 * Math.sign(p.at[0] * p.at[2]), 0, 0],
+            [-30 * Math.sign(p.at[0] * p.at[2]), 0, 0],
+          ] as [number, number, number][],
+        })),
+    ],
+  },
+  {
+    name: "Bow",
+    trigger: "sit",
+    seconds: 1,
+    tracks: [{ part: "head", frames: [[35, 0, 0]] }],
+  },
+];
 const json = (x: Uint8Array) => JSON.parse(strFromU8(x));
 test("reject duplicate IDs, broken hierarchy, executable fields and invalid bounds", () => {
   const a = sample();
@@ -98,3 +145,64 @@ for (const target of ["Bedrock", "Fabric", "Paper"] as const)
         bytes,
       );
   });
+test("pose patches preserve non-animation data and reject invalid tracks", () => {
+  const original = sample(),
+    clips = creatures[0].animations!,
+    clip = clips[0];
+  const apply = (animations: unknown) =>
+    parseReply(JSON.stringify({ message: "Done", animations }), original)
+      .creature;
+  assert.deepEqual(apply(clips), creatures[0]);
+  assert.deepEqual(
+    parseReply(
+      JSON.stringify({ message: "ok", creature: original }),
+      apply(clips),
+    ).creature.animations,
+    clips,
+  );
+  for (const bad of [
+    [clip, clip],
+    [{ ...clip, trigger: "fly" }],
+    [{ ...clip, seconds: 0 }],
+    [{ ...clip, tracks: [...clip.tracks, ...clip.tracks] }],
+    [{ ...clip, tracks: [{ part: "missing", frames: [[0, 0, 0]] }] }],
+    [{ ...clip, tracks: [{ part: "head", frames: [[0, 300, 0]] }] }],
+  ])
+    assert.throws(() => apply(bad));
+  assert.deepEqual(sampleRotation(clip.tracks[0].frames, 0.875), [0, 0, -15]);
+  assert.deepEqual(sampleRotation(clips[2].tracks[0].frames, 2.4), [35, 0, 0]);
+});
+test("state driven Bedrock and Geyser clips and Paper rigid child groups", () => {
+  const paper = unzipSync(bundle("Paper", creatures)),
+    java = unzipSync(paper["studio-java.zip"]);
+  const models = Object.keys(java).filter((k) =>
+    k.startsWith("assets/studio/models/item/mosswing/"),
+  );
+  assert.equal(
+    models.reduce((n, k) => n + json(java[k]).elements.length, 0),
+    creatures[0].parts.length,
+  );
+  assert.ok(
+    json(java["assets/studio/models/item/mosswing/head.json"]).elements.length >
+      1,
+  );
+  for (const bytes of [
+    paper["studio-geyser.zip"],
+    unzipSync(bundle("Bedrock", creatures))["Woodland-RP.mcpack"],
+  ]) {
+    const r = unzipSync(bytes),
+      desc = json(r["entity/mosswing.entity.json"])["minecraft:client_entity"]
+        .description;
+    const clips = json(r["animations/mosswing.json"]).animations;
+    assert.equal(desc.scripts.animate.length, 4);
+    assert.deepEqual(
+      clips[desc.animations.idle].bones.head.rotation["0.50000"],
+      [0, 0, 30],
+    );
+    assert.deepEqual(
+      clips[desc.animations.sit].bones.head.rotation,
+      [-35, 0, 0],
+    );
+    assert.ok(clips[desc.animations.walk]);
+  }
+});

@@ -55,6 +55,17 @@ final class StudioRenderer extends AgeableMobRenderer<StudioMob, StudioRenderer.
         @Override public void setupAnim(State state) {
             super.setupAnim(state);
             float t = state.ageInTicks * spec.tempo();
+            var clip = spec.clip(state.sitting, state.walkAnimationSpeed > .02f);
+            if (clip != null) {
+                float phase = t / (20 * clip.seconds());
+                for (var track : clip.tracks()) {
+                    var node = nodes.get(track.part());
+                    node.xRot = track.radians(phase, 0);
+                    node.yRot = track.radians(phase, 1);
+                    node.zRot = track.radians(phase, 2);
+                }
+                return;
+            }
             float wave = (float) Math.toRadians(spec.swing() * Math.sin(t*.35));
             for (Part p : spec.parts()) {
                 var node = nodes.get(p.id());

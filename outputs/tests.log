@@ -1,16 +1,18 @@
 > test
 > tsx --test test.ts
 
-✔ reject duplicate IDs, broken hierarchy, executable fields and invalid bounds (3.030041ms)
-✔ split UTF8 and incomplete stream (0.877625ms)
-✔ Bedrock multi-creature roundtrip (111.187042ms)
-✔ Fabric multi-creature roundtrip (69.630917ms)
-✔ Paper multi-creature roundtrip (82.020625ms)
-ℹ tests 5
+✔ reject duplicate IDs, broken hierarchy, executable fields and invalid bounds (4.700666ms)
+✔ split UTF8 and incomplete stream (1.208ms)
+✔ Bedrock multi-creature roundtrip (131.341792ms)
+✔ Fabric multi-creature roundtrip (77.510375ms)
+✔ Paper multi-creature roundtrip (89.17225ms)
+✔ pose patches preserve non-animation data and reject invalid tracks (4.368083ms)
+✔ state driven Bedrock and Geyser clips and Paper rigid child groups (117.079959ms)
+ℹ tests 7
 ℹ suites 0
-ℹ pass 5
+ℹ pass 7
 ℹ fail 0
 ℹ cancelled 0
 ℹ skipped 0
 ℹ todo 0
-ℹ duration_ms 468.385917
+ℹ duration_ms 795.829625

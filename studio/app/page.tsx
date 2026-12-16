@@ -24,6 +24,7 @@ import {
   creature,
   pack,
   parseReply,
+  animationPrompt,
   options,
   ranges,
 } from "../src/model";
@@ -39,7 +40,7 @@ const targets = {
   Fabric:
     "Install the mod and definitions on both sides, plus the client textures. Ground navigation only.",
   Paper:
-    "Java resource pack + Geyser pack and plugin. Wolf physics and instincts. Static Java pose; Geyser uses animated bones. Flight is preview only.",
+    "Java resource pack + Geyser pack and plugin. Wolf physics and instincts. Custom poses require the updated loader and matching resource packs. Flight is preview only.",
   Bedrock:
     "Standalone add-on. Ground navigation, native breeding, spawn eggs and biome tags. No Java loader required.",
 };
@@ -140,7 +141,7 @@ export default function Studio() {
       messages = [
         {
           role: "system",
-          content: `Design a Minecraft creature. Reply ONLY JSON {"message":"brief changes","creature":full updated object}. Keep the exact fields. Cuboid centers at absolute [x,y,z], +Y up +Z forward, feet y=0, 16px/block. 1-48 parts parent before child, one null root. IDs lowercase snake_case <=31 starting with letter. at -48..48, size integer 1..24, motion fixed/head/leg/tail/wing, color index 0-5, six #rrggbb colors. Choices ${JSON.stringify(options)}, bounds ${JSON.stringify(ranges)}. Health integer. Current state (overrides prior turns): ${JSON.stringify(c)}`,
+          content: `Design a Minecraft creature. For regular edits reply ONLY JSON {"message":"brief changes","creature":full updated object}. Keep the exact fields. Cuboid centers at absolute [x,y,z], +Y up +Z forward, feet y=0, 16px/block. 1-48 parts parent before child, one null root. IDs lowercase snake_case <=31 starting with letter. at -48..48, size integer 1..24, motion fixed/head/leg/tail/wing, color index 0-5, six #rrggbb colors. Choices ${JSON.stringify(options)}, bounds ${JSON.stringify(ranges)}. Health integer. ${animationPrompt} Current state (overrides prior turns): ${JSON.stringify(c)}`,
         },
         ...turns.map((t) => ({
           role: t.role,
@@ -187,7 +188,7 @@ export default function Studio() {
             : "Designing creature…",
         );
       }
-      const result = parseReply(text, c.id);
+      const result = parseReply(text, c);
       edit(result.creature);
       pick(0);
       record({
@@ -346,7 +347,7 @@ export default function Studio() {
                 guide its look.
               </p>
               {[
-                "Give it glowing amber horns",
+                "Add a curious idle head tilt",
                 "Make it tameable with carrots",
               ].map((x) => (
                 <button className="chip" key={x} onClick={() => type(x)}>
@@ -505,6 +506,26 @@ export default function Studio() {
               </div>
               {field("temperament", "Temperament")}
               <h4>Animation</h4>
+              {c.animations?.map((a) => (
+                <div key={a.trigger} className="row">
+                  <span>
+                    {a.name} · {a.trigger}
+                  </span>
+                  <i />
+                  <button
+                    title={"Remove " + a.name}
+                    onClick={() =>
+                      edit({ animations: c.animations?.filter((x) => x !== a) })
+                    }
+                  >
+                    <X />
+                  </button>
+                </div>
+              ))}
+              <small>
+                Ask chat for a pose or loop when idle, walking or sitting. Swing
+                affects presets only.
+              </small>
               <div className="row">
                 {number("tempo", "Tempo ×")}
                 {number("swing", "Swing °")}

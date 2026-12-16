@@ -46,15 +46,41 @@ async function run() {
         .forEach((p) => (p.size[0] = 16));
     }
     const content =
-      calls === 3
+      calls === 4
         ? "invalid"
-        : JSON.stringify({
-            message:
-              calls === 1
-                ? "Moonwing is ready with lilac scales and icy wings."
-                : "Widened the wings, added gold tips and changed taming to carrots.",
-            creature: c,
-          });
+        : calls === 3
+          ? JSON.stringify({
+              message: "Added a looping tilt and a seated bow.",
+              animations: [
+                {
+                  name: "Curious tilt",
+                  trigger: "idle",
+                  seconds: 2,
+                  tracks: [
+                    {
+                      part: "head",
+                      frames: [
+                        [0, 0, 30],
+                        [0, 0, -30],
+                      ],
+                    },
+                  ],
+                },
+                {
+                  name: "Bow",
+                  trigger: "sit",
+                  seconds: 1,
+                  tracks: [{ part: "head", frames: [[35, 0, 0]] }],
+                },
+              ],
+            })
+          : JSON.stringify({
+              message:
+                calls === 1
+                  ? "Moonwing is ready with lilac scales and icy wings."
+                  : "Widened the wings, added gold tips and changed taming to carrots.",
+              creature: c,
+            });
     if (calls === 1) {
       streamed = stream;
       res.writeHead(200, { "content-type": "text/event-stream" });
@@ -147,6 +173,25 @@ async function run() {
     console.log(
       "PASS real Next route, fixture model fallback, image, SSE, non-stream refinement and history",
     );
+    await send(
+      "Tilt the head from side to side when idle, and hold a bow while sitting.",
+    );
+    await page
+      .locator(".clip-name")
+      .filter({ hasText: "Curious tilt" })
+      .waitFor();
+    const surface = page.locator("canvas"),
+      frame = await surface.screenshot();
+    await pause(450);
+    assert.ok(!frame.equals(await surface.screenshot()));
+    await shot("custom-poses");
+    await click("Sit");
+    await page.locator(".clip-name").filter({ hasText: "Held pose" }).waitFor();
+    await pause(300);
+    const held = await surface.screenshot();
+    await pause(400);
+    assert.ok(held.equals(await surface.screenshot()));
+    console.log("PASS animation patch, moving idle loop and held sit pose");
     await click("Fly");
     await pause(950);
     await title("Playback");
@@ -203,7 +248,7 @@ async function run() {
       .last()
       .waitFor();
     await page.waitForFunction(
-      () => document.querySelectorAll(".assistant").length === 3,
+      () => document.querySelectorAll(".assistant").length === 4,
     );
     await click("Basics");
     await page.getByLabel("Health").fill("42");
@@ -226,6 +271,7 @@ async function run() {
       if (name !== "Bedrock") {
         const raw = strFromU8(files["creatures.json"]);
         assert.equal(JSON.parse(raw).creatures[0].health, 42);
+        assert.equal(JSON.parse(raw).creatures[0].animations.length, 2);
         assert.ok(!raw.includes("fixture-only"));
       } else assert.ok(files["Woodland-BP.mcpack"]);
     }

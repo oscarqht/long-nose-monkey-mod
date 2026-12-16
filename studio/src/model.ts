@@ -42,6 +42,32 @@ const part = z.strictObject({
   color: num(0, 5).int(),
   motion: z.enum(["fixed", "head", "leg", "tail", "wing"]),
 });
+const track = z.strictObject({
+  part: id,
+  frames: z
+    .array(vec(num(-180, 180).int()))
+    .min(1)
+    .max(16),
+});
+const clip = z.strictObject({
+  name: z.string().trim().min(1).max(32),
+  trigger: z.enum(["idle", "walk", "sit"]),
+  seconds: num(0.4, 12),
+  tracks: z.array(track).min(1).max(12),
+});
+const animations = z.array(clip).max(3);
+export type Clip = z.infer<typeof clip>;
+// Frames are evenly spaced; the last interval returns to the first pose.
+export function sampleRotation(
+  frames: Clip["tracks"][number]["frames"],
+  phase: number,
+) {
+  const pos = (phase % 1) * frames.length,
+    i = Math.floor(pos),
+    next = frames[(i + 1) % frames.length];
+  return frames[i].map((v, axis) => v + (next[axis] - v) * (pos - i));
+}
+export const animationPrompt = `For animation-only edits return ONLY {"message":"brief changes","animations":[{"name":"Curious tilt","trigger":"idle","seconds":2,"tracks":[{"part":"head","frames":[[0,0,0],[0,0,25],[0,0,0],[0,0,-25]]}]}]}. Return the whole animations array including unchanged clips, [] to clear. For combined changes put animations inside creature. One named clip per trigger: idle (default), walk, sit (requires taming). Use only these automatic world triggers; explain unsupported triggers. Each clip replaces that state's pose, untracked parts stay at rest and inherit parent motion. 0.4-12 seconds at tempo 1. 1-12 unique tracks referencing existing part IDs. Each has 1-16 evenly spaced local [x,y,z] integer degree rotations (-180..180) about the part center. One frame holds a pose, multiple frames loop linearly back to the first. No code.`;
 export const creature = z
   .strictObject({
     id,
@@ -52,6 +78,7 @@ export const creature = z
       .max(36)
       .regex(/^[\p{L}\p{N} _'-]+$/u),
     colors: z.array(z.string().regex(/^#[0-9a-fA-F]{6}$/)).length(6),
+    animations: animations.optional(),
     parts: z.array(part).min(1).max(48),
     health: num(...ranges.health).int(),
     speed: num(...ranges.speed),
@@ -73,7 +100,19 @@ export const creature = z
         (i === 0 ? p.parent === null : !!p.parent && seen.has(p.parent)) &&
         seen.add(p.id),
     );
-  }, "Use unique parts in parent-first order with one root");
+  }, "Use unique parts in parent-first order with one root")
+  .refine((c) => {
+    const clips = c.animations ?? [];
+    return (
+      new Set(clips.map((a) => a.trigger)).size === clips.length &&
+      clips.every(
+        (a) =>
+          (a.trigger !== "sit" || c.tame !== "none") &&
+          new Set(a.tracks.map((t) => t.part)).size === a.tracks.length &&
+          a.tracks.every((t) => c.parts.some((p) => p.id === t.part)),
+      )
+    );
+  }, "Use one animation per state, one track per existing part, and enable taming for sitting.");
 export type Creature = z.infer<typeof creature>;
 export type Part = Creature["parts"][number];
 export const pack = z
@@ -163,9 +202,24 @@ export function pixels(c: Creature) {
   }
   return data;
 }
-export function parseReply(text: string, id: string) {
-  const result = z
-    .strictObject({ message: z.string().min(1).max(600), creature })
-    .parse(JSON.parse(text.trim().replace(/^```(?:json)?\s*|```$/g, "")));
-  return { ...result, creature: { ...result.creature, id } };
+export function parseReply(text: string, current: Creature | string) {
+  const input = JSON.parse(text.trim().replace(/^```(?:json)?\s*|```$/g, ""));
+  const message = z.string().min(1).max(600);
+  if (typeof current !== "string" && input?.animations !== undefined) {
+    const patch = z.strictObject({ message, animations }).parse(input);
+    return {
+      message: patch.message,
+      creature: creature.parse({ ...current, animations: patch.animations }),
+    };
+  }
+  const result = z.strictObject({ message, creature }).parse(input);
+  const previous = typeof current === "string" ? { id: current } : current;
+  return {
+    message: result.message,
+    creature: creature.parse({
+      ...previous,
+      ...result.creature,
+      id: previous.id,
+    }),
+  };
 }

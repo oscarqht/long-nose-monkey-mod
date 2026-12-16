@@ -26,7 +26,7 @@ final class StudioService implements Listener {
     private final Map<UUID, Rig> rigs = new HashMap<>();
     private final Map<UUID, Wolf> targets = new HashMap<>();
     private Viewers viewers;
-    private record Rig(Wolf wolf, ItemDisplay display, Interaction hit) { }
+    private record Rig(Wolf wolf, Map<String, ItemDisplay> displays, Interaction hit) { }
 
     StudioService(JavaPlugin plugin) {
         this.plugin = plugin;
@@ -79,21 +79,28 @@ final class StudioService implements Listener {
         Spec s = spec(w);
         if (s == null || rigs.containsKey(w.getUniqueId())) return;
         species.put(w.getUniqueId(), s.id());
-        var display = w.getWorld().spawn(w.getLocation(), ItemDisplay.class, d -> {
-            d.setPersistent(false);
-            d.setVisibleByDefault(false);
-            d.setTeleportDuration(2);
-            d.setItemDisplayTransform(ItemDisplay.ItemDisplayTransform.NONE);
-            ItemStack item = new ItemStack(Material.PAPER);
-            item.editMeta(meta -> meta.setItemModel(new NamespacedKey("studio", s.id())));
-            d.setItemStack(item);
-        });
+        var displays = new LinkedHashMap<String, ItemDisplay>();
+        for (var part : s.parts()) {
+            if (part.parent() != null && s.animations().stream().noneMatch(c -> c.track(part.id()) != null)) continue;
+            String model = s.animations().isEmpty() ? s.id() : s.id() + "/" + part.id();
+            var display = w.getWorld().spawn(w.getLocation(), ItemDisplay.class, d -> {
+                d.setPersistent(false);
+                d.setVisibleByDefault(false);
+                d.setTeleportDuration(2);
+                d.setInterpolationDuration(2);
+                d.setItemDisplayTransform(ItemDisplay.ItemDisplayTransform.NONE);
+                ItemStack item = new ItemStack(Material.PAPER);
+                item.editMeta(meta -> meta.setItemModel(new NamespacedKey("studio", model)));
+                d.setItemStack(item);
+            });
+            displays.put(part.id(), display);
+        }
         var hit = w.getWorld().spawn(w.getLocation(), Interaction.class, h -> {
             h.setVisibleByDefault(false);
             h.setPersistent(false);
             h.setResponsive(true);
         });
-        var rig = new Rig(w, display, hit);
+        var rig = new Rig(w, displays, hit);
         rigs.put(w.getUniqueId(), rig);
         targets.put(hit.getUniqueId(), w);
         Bukkit.getOnlinePlayers().forEach(p -> show(p, rig));
@@ -101,7 +108,7 @@ final class StudioService implements Listener {
     private void show(Player p, Rig r) {
         if (viewers.isBedrock(p)) return;
         p.hideEntity(plugin, r.wolf);
-        p.showEntity(plugin, r.display);
+        r.displays.values().forEach(d -> p.showEntity(plugin, d));
         p.showEntity(plugin, r.hit);
     }
     @EventHandler public void join(PlayerJoinEvent e) {
@@ -113,13 +120,22 @@ final class StudioService implements Listener {
             Spec s = spec(w);
             var loc = w.getLocation();
             loc.setPitch(0);
-            r.display.teleport(loc);
+            var old = r.hit.getLocation();
+            double dx = old.getX()-loc.getX(), dz = old.getZ()-loc.getZ();
             r.hit.teleport(loc);
             float scale = w.isAdult() ? 1 : .55f;
-            if (r.hit.getInteractionHeight() != s.height()*scale || r.display.getTransformation().getScale().x()!=4*scale) {
+            if (r.hit.getInteractionHeight() != s.height()*scale || r.hit.getInteractionWidth() != s.width()*scale) {
                 r.hit.setInteractionWidth(s.width()*scale);
                 r.hit.setInteractionHeight(s.height()*scale);
-                r.display.setTransformationMatrix(new Matrix4f().scale(4*scale));
+            }
+            var clip = s.clip(w.isSitting(), dx*dx + dz*dz > .0004);
+            var poses = clip == null ? null : StudioPose.transforms(s, clip, w.getTicksLived(), scale);
+            for (var entry : r.displays.entrySet()) {
+                ItemDisplay display = entry.getValue();
+                display.teleport(loc);
+                var matrix = poses == null ? new Matrix4f().scale(4*scale) : poses.get(entry.getKey());
+                display.setTransformationMatrix(matrix);
+                display.setInterpolationDelay(0);
             }
             if (s.temperament().equals("Hostile") && !w.isTamed() && w.getTarget()==null) {
                 for (Player p : loc.getNearbyPlayers(12)) if (p.getGameMode()==GameMode.SURVIVAL) { w.setTarget(p); break; }
@@ -183,7 +199,7 @@ final class StudioService implements Listener {
         if (r!=null) {
             targets.remove(r.hit.getUniqueId());
             r.hit.remove();
-            r.display.remove();
+            r.displays.values().forEach(ItemDisplay::remove);
             Bukkit.getOnlinePlayers().forEach(p -> p.showEntity(plugin, r.wolf));
         }
     }
