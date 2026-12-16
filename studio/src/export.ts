@@ -1,7 +1,6 @@
-import { uuidV4 } from "./uuid";
-import { strToU8, strFromU8, unzipSync, zipSync } from "fflate";
+import { strToU8, zipSync } from "fflate";
 import { encode } from "fast-png";
-import { Creature, pack, pixels, surfaceOffsets } from "./model";
+import { Creature, pack, pixels } from "./model";
 type Files = Record<string, Uint8Array>;
 const json = (x: unknown) => strToU8(JSON.stringify(x));
 function manifest(type: string, uuid: string, dependency?: string) {
@@ -15,16 +14,11 @@ function manifest(type: string, uuid: string, dependency?: string) {
       version,
       min_engine_version: [1, 21, 0],
     },
-    modules: [{ type, uuid: uuidV4(), version }],
+    modules: [{ type, uuid: crypto.randomUUID(), version }],
     dependencies: dependency ? [{ uuid: dependency, version }] : undefined,
   });
 }
-function bedrock(
-  c: Creature,
-  r: Files,
-  b: Files,
-  offsets: ReturnType<typeof surfaceOffsets>,
-) {
+function bedrock(c: Creature, r: Files, b: Files) {
   const { id, parts, breed, tame, temperament } = c,
     identifier = "studio:" + id,
     geometry = "geometry.studio." + id,
@@ -79,7 +73,6 @@ function bedrock(
         {
           origin: pivot.map((x, i) => x - p.size[i] / 2),
           size: p.size,
-          inflate: offsets.get(p),
           uv: [0, p.color * 64],
         },
       ],
@@ -295,65 +288,6 @@ function bedrock(
       },
     });
 }
-// Use the creature palette for a distinct, transparent inventory sprite.
-function eggIcon(colors: string[]) {
-  const pattern = [
-    "     ######     ",
-    "    #......#    ",
-    "   #..**....#   ",
-    "   #..**..**#   ",
-    "  #.......***#  ",
-    "  #.**.....**#  ",
-    " #.****.......# ",
-    " #.***...**...# ",
-    " #......****..# ",
-    " #......***...# ",
-    " #..**......**# ",
-    " #.****.....**# ",
-    "  #.**..**...#  ",
-    "   #....**..#   ",
-    "    ##....##    ",
-    "      ####      ",
-  ];
-  const data = new Uint8Array(16 * 16 * 4);
-  for (const [i, pixel] of [...pattern.join("")].entries()) {
-    if (pixel === " ") continue;
-    const rgb = parseInt(colors[pixel === "*" ? 3 : 0].slice(1), 16);
-    const shade = pixel === "#" ? 0.45 : i >= 160 ? 0.8 : 1;
-    data.set(
-      [
-        ((rgb >> 16) & 255) * shade,
-        ((rgb >> 8) & 255) * shade,
-        (rgb & 255) * shade,
-        255,
-      ],
-      i * 4,
-    );
-  }
-  return encode({ width: 16, height: 16, channels: 4, data });
-}
-
-export function fabricJar(loader: Uint8Array, creatures: Creature[]) {
-  const mod = unzipSync(loader);
-  const metadata = JSON.parse(strFromU8(mod["fabric.mod.json"]));
-  if (
-    metadata.id !== "longnosemonkey" ||
-    !mod["com/longnosemonkey/StudioMob.class"]
-  )
-    throw Error("Invalid Fabric loader");
-  const files = unzipSync(bundle("Fabric", creatures));
-  const assets = unzipSync(files["studio-java.zip"]);
-  metadata.name = "Creature Studio: " + creatures.map((c) => c.name).join(", ");
-  metadata.description =
-    "Creature Studio pack with Creative spawn eggs. Includes Long-Nose Monkey.";
-  return zipSync({
-    ...mod,
-    ...assets,
-    "fabric.mod.json": json(metadata),
-    "studio/creatures.json": files["creatures.json"],
-  });
-}
-
 export function bundle(
   target: "Paper" | "Fabric" | "Bedrock",
   creatures: Creature[],
@@ -362,28 +296,15 @@ export function bundle(
     r: Files = {},
     b: Files = {},
     j: Files = {},
-    uuid = uuidV4();
+    uuid = crypto.randomUUID();
   r["manifest.json"] = manifest("resources", uuid);
-  b["manifest.json"] = manifest("data", uuidV4(), uuid);
+  b["manifest.json"] = manifest("data", crypto.randomUUID(), uuid);
   j["pack.mcmeta"] = json({
     pack: { description: "Creature Studio", min_format: 97, max_format: 97 },
   });
   const names = Object.fromEntries(
     creatures.map((c) => ["entity.studio." + c.id, c.name]),
   );
-  if (target === "Fabric")
-    for (const c of data.creatures) {
-      const egg = c.id + "_spawn_egg";
-      names["item.studio." + egg] = c.name + " Spawn Egg";
-      j[`assets/studio/items/${egg}.json`] = json({
-        model: { type: "minecraft:model", model: "studio:item/" + egg },
-      });
-      j[`assets/studio/models/item/${egg}.json`] = json({
-        parent: "minecraft:item/generated",
-        textures: { layer0: "studio:item/" + egg },
-      });
-      j[`assets/studio/textures/item/${egg}.png`] = eggIcon(c.colors);
-    }
   j["assets/studio/lang/en_us.json"] = json(names);
   r["texts/languages.json"] = json(["en_US"]);
   r["texts/en_US.lang"] = strToU8(
@@ -405,8 +326,7 @@ export function bundle(
     j[
       `assets/studio/textures/${target === "Paper" ? "item" : "entity"}/${id}.png`
     ] = r[`textures/entity/${id}.png`] = texture;
-    const offsets = surfaceOffsets(c.parts);
-    bedrock(c, r, b, offsets);
+    bedrock(c, r, b);
     if (target === "Paper") {
       // Rigid descendants share their closest animated ancestor's display.
       const groups = new Map<string, Creature["parts"]>([[id, c.parts]]);
@@ -437,9 +357,7 @@ export function bundle(
           },
           elements: parts.map((p) => {
             const point = (s: number) =>
-              p.at.map(
-                (v, i) => 8 + (v + s * (p.size[i] / 2 + offsets.get(p)!)) / 4,
-              );
+              p.at.map((v, i) => 8 + (v + (s * p.size[i]) / 2) / 4);
             return {
               from: point(-1),
               to: point(1),

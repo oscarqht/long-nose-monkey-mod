@@ -3,7 +3,6 @@ package com.longnosemonkey;
 import com.longnosemonkey.CreaturePack.Spec;
 import java.util.*;
 import net.fabricmc.loader.api.FabricLoader;
-import net.fabricmc.fabric.api.creativetab.v1.CreativeModeTabEvents;
 import net.fabricmc.fabric.api.biome.v1.*;
 import net.fabricmc.fabric.api.object.builder.v1.entity.FabricDefaultAttributeRegistry;
 import net.minecraft.core.Registry;
@@ -17,10 +16,7 @@ import net.minecraft.world.entity.ai.goal.*;
 import net.minecraft.world.entity.ai.goal.target.*;
 import net.minecraft.world.entity.animal.Animal;
 import net.minecraft.world.entity.player.Player;
-import net.minecraft.world.item.CreativeModeTabs;
-import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.item.SpawnEggItem;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.biome.Biomes;
 import net.minecraft.world.level.levelgen.Heightmap;
@@ -29,19 +25,11 @@ public final class StudioMob extends TamableAnimal {
     public static final Map<EntityType<StudioMob>, Spec> TYPES = new LinkedHashMap<>();
 
     public static void init() {
-        var loader = FabricLoader.getInstance();
-        var definitions = loader.getModContainer(LongNoseMonkeyMod.MOD_ID).orElseThrow()
-            .findPath("studio/creatures.json").orElseGet(() -> loader.getConfigDir().resolve("creatures.json"));
-        for (Spec s : CreaturePack.load(definitions)) {
+        for (Spec s : CreaturePack.load(FabricLoader.getInstance().getConfigDir().resolve("creatures.json"))) {
             var key = ResourceKey.create(Registries.ENTITY_TYPE, Identifier.fromNamespaceAndPath("studio", s.id()));
             var type = Registry.register(BuiltInRegistries.ENTITY_TYPE, key,
                 EntityType.Builder.of(StudioMob::new, MobCategory.CREATURE).sized(s.width(), s.height()).build(key));
             TYPES.put(type, s);
-            var eggKey = ResourceKey.create(Registries.ITEM, Identifier.fromNamespaceAndPath("studio", s.id() + "_spawn_egg"));
-            var egg = Registry.register(BuiltInRegistries.ITEM, eggKey,
-                new SpawnEggItem(new Item.Properties().spawnEgg(type).setId(eggKey)));
-            CreativeModeTabEvents.modifyOutputEvent(CreativeModeTabs.SPAWN_EGGS)
-                .register(output -> output.accept(egg));
             FabricDefaultAttributeRegistry.register(type, Animal.createAnimalAttributes()
                 .add(Attributes.MAX_HEALTH, s.health()).add(Attributes.MOVEMENT_SPEED, s.speed())
                 .add(Attributes.ATTACK_DAMAGE, 3).add(Attributes.FOLLOW_RANGE, 16));

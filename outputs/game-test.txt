@@ -12,12 +12,6 @@ PASS  sounds.json defines longnosemonkey:entity.long_nose_monkey.death
 PASS  sounds.json defines longnosemonkey:entity.long_nose_monkey.eat
 PASS  the spawn egg is listed in the Spawn Eggs creative tab
 INFO  flat world origin 0, -60, 0
-PASS  Studio: Creative tab contains named egg for Mosswing
-PASS  Studio: right-click spawns Mosswing
-PASS  Studio: Creative tab contains named egg for Ember Fox
-PASS  Studio: right-click spawns Ember Fox
-PASS  Studio: Creative tab contains named egg for Frostfin
-PASS  Studio: right-click spawns Frostfin
 PASS  Studio: construct mosswing with configured health and same-species offspring
 PASS  Studio: adult and baby model keyframes for mosswing (3 clips)
 PASS  Studio: construct emberfox with configured health and same-species offspring
@@ -27,8 +21,8 @@ PASS  survival: the used spawn egg is consumed (2 -> 1)
 PASS  egg-spawned monkey is a wild adult with 10 HP
 INFO  screenshot 01_adult_wild_three_quarter -> build/run/clientGameTest/screenshots/0000_01_adult_wild_three_quarter.png
 INFO  screenshot 02_adult_wild_profile_long_nose -> build/run/clientGameTest/screenshots/0001_02_adult_wild_profile_long_nose.png
-PASS  wild monkey flees from a player rushing at it without food (5.0 -> 14.7 blocks)
-PASS  holding melon/apple calms it and tempts it closer (8.0 -> 2.2 blocks)
+PASS  wild monkey flees from a player rushing at it without food (5.0 -> 12.0 blocks)
+PASS  holding melon/apple calms it and tempts it closer (8.0 -> 2.1 blocks)
 PASS  feeding apples tames the monkey for the feeding player (took 1 apple(s), 1-in-3 chance each)
 PASS  every taming attempt consumes one apple (1 eaten)
 PASS  a tamed monkey has 30 max HP
@@ -39,10 +33,10 @@ INFO  screenshot 04_tamed_sitting_red_collar -> build/run/clientGameTest/screens
 PASS  owner can dye the collar (red -> blue, one dye consumed)
 INFO  screenshot 05_tamed_sitting_blue_collar_after_dye -> build/run/clientGameTest/screenshots/0003_05_tamed_sitting_blue_collar_after_dye.png
 PASS  owner heals the monkey with an apple and a melon slice (18 -> 26 -> 30 HP)
-PASS  tamed monkey walks after its owner (8.7 blocks -> <3.5 in 22 ticks)
-PASS  tamed monkey teleports to a far-away owner (31.6 blocks -> <4 in 3 ticks)
-PASS  owner attacks a pig -> monkey targets it in 1 ticks and bites it within 20 ticks
-PASS  husk hurts the owner -> monkey targets it in 2 ticks and attacks it within 24 ticks
+PASS  tamed monkey walks after its owner (9.0 blocks -> <3.5 in 25 ticks)
+PASS  tamed monkey teleports to a far-away owner (31.7 blocks -> <4 in 3 ticks)
+PASS  owner attacks a pig -> monkey targets it in 1 ticks and bites it within 4 ticks
+PASS  husk hurts the owner -> monkey targets it in 2 ticks and attacks it within 40 ticks
 PASS  feeding melon slices to two wild monkeys makes them breed (baby after 59 ticks)
 PASS  a baby of two wild parents is born wild
 PASS  feeding melon slices to two tamed monkeys makes them breed (baby after 59 ticks)
@@ -55,7 +49,7 @@ PASS  minecraft:sparse_jungle creature spawn list contains the monkey (weight 12
 PASS  minecraft:bamboo_jungle creature spawn list contains the monkey (weight 12)
 PASS  minecraft:mangrove_swamp creature spawn list contains the monkey (weight 12)
 PASS  the monkey does not spawn in plains
-INFO  monkeys generated naturally within 160 blocks of minecraft:jungle 1728, 64, -1280: 1
-PASS  Long-Nose Monkeys spawn naturally in a jungle (1 found, via world generation)
-INFO  photographing naturally spawned monkey at 1814, 67, -1252 on minecraft:grass_block in minecraft:jungle from 1817.0 68.5 -1252.0
+INFO  monkeys generated naturally within 160 blocks of minecraft:jungle 1728, 64, -1280: 4
+PASS  Long-Nose Monkeys spawn naturally in a jungle (4 found, via world generation)
+INFO  photographing naturally spawned monkey at 1808, 66, -1258 on minecraft:grass_block in minecraft:jungle from 1810.0 67.5 -1254.9
 INFO  screenshot 06_natural_spawn_in_jungle -> build/run/clientGameTest/screenshots/0006_06_natural_spawn_in_jungle.png

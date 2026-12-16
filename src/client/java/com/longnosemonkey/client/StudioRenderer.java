@@ -28,32 +28,15 @@ final class StudioRenderer extends AgeableMobRenderer<StudioMob, StudioRenderer.
         state.sitting = mob.isInSittingPose();
     }
 
-    // Match surfaceOffsets in studio/src/model.ts without changing the pack format.
-    private static boolean sharesFace(Part a, Part b) {
-        boolean aligned = false;
-        for (int i = 0; i < 3; i++) {
-            float distance = Math.abs(a.at()[i] - b.at()[i]);
-            if (distance >= (a.size()[i] + b.size()[i]) / 2f) return false;
-            if (Math.abs(distance - Math.abs(a.size()[i] - b.size()[i]) / 2f) < .0001f) aligned = true;
-        }
-        return aligned;
-    }
-
     private static ModelPart bake(Spec s, boolean baby) {
         var mesh = new MeshDefinition();
         var parents = new HashMap<String, PartDefinition>();
         var centers = new HashMap<String, float[]>();
-        var offsets = new HashMap<Part, Float>();
         for (Part p : s.parts()) {
-            float offset = 0;
-            for (var entry : offsets.entrySet()) {
-                if (sharesFace(p, entry.getKey())) offset = Math.max(offset, entry.getValue() + 1f/64);
-            }
-            offsets.put(p, offset);
             var a = p.at();
             var base = centers.getOrDefault(p.parent(), new float[]{0,24,0});
             var d = p.size();
-            var cube = CubeListBuilder.create().texOffs(0, 64*p.color()).addBox(-d[0]/2f,-d[1]/2f,-d[2]/2f,d[0],d[1],d[2], new CubeDeformation(offset));
+            var cube = CubeListBuilder.create().texOffs(0, 64*p.color()).addBox(-d[0]/2f,-d[1]/2f,-d[2]/2f,d[0],d[1],d[2]);
             var pose = PartPose.offset(base[0]-a[0],base[1]-a[1],base[2]-a[2]);
             parents.put(p.id(), parents.getOrDefault(p.parent(), mesh.getRoot()).addOrReplaceChild(p.id(), cube, pose));
             centers.put(p.id(), a);

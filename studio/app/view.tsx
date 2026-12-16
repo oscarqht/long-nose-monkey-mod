@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import * as T from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
-import { Creature, pixels, sampleRotation, surfaceOffsets } from "../src/model";
+import { Creature, pixels, sampleRotation } from "../src/model";
 import { Grid2x2, Sun, Focus, Play, Pause } from "lucide-react";
 export default function View({ c }: { c: Creature }) {
   const ref = useRef<HTMLDivElement>(null),
@@ -88,8 +88,8 @@ export default function View({ c }: { c: Creature }) {
     map.needsUpdate = true;
     const mat = new T.MeshLambertMaterial({ map }),
       nodes = new Map<string, T.Mesh>();
-    for (const [p, offset] of surfaceOffsets(c.parts)) {
-      const g = new T.BoxGeometry(...p.size.map((d) => d + 2 * offset)),
+    for (const p of c.parts) {
+      const g = new T.BoxGeometry(...p.size),
         uv = g.attributes.uv;
       for (let i = 0; i < uv.count; i++)
         uv.setXY(

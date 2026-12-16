@@ -7,6 +7,6 @@ Fabric-loader.jar: archive integrity OK
 Paper-loader.jar: archive integrity OK
 Fabric.zip: archive integrity OK
 Paper.zip: archive integrity OK
-Fabric game test: 51 checks passed, including three Mosswing clips on adult and baby models. Tested woodland-Fabric.jar in Mods without separate definitions or a Studio resource pack. All three named eggs were listed in Creative and spawned the correct species by right-click.
-Web: 9 tests passed; production build, TypeScript and browser animation workflow passed.
+Fabric game test: 45 checks passed, including three Mosswing clips on adult and baby models. Sample definitions match tested profile.
+Web: 7 tests passed; production build, TypeScript and browser animation workflow passed.
 No live AI call or Paper/Geyser/standalone Bedrock gameplay test. Browser run uses a local provider fixture.
