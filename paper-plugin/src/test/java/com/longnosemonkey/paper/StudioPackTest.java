@@ -31,4 +31,33 @@ class StudioPackTest {
             assertThrows(IllegalArgumentException.class, () -> CreaturePack.load(file));
         }
     }
+
+    @Test void customPoseRotatesAboutCenterAndCarriesChildren() throws Exception {
+        Path file = directory.resolve("creatures.json");
+        String json = """
+            {"version":1,"creatures":[{"id":"fox","name":"Fox","health":18,"speed":0.3,"width":1,"height":1,
+             "tempo":1,"swing":30,"tame":"apple","breed":"none","drop":"feather",
+             "temperament":"Neutral","habitat":"forest",
+             "parts":[{"id":"body","parent":null,"at":[0,4,0],"size":[8,8,8],"color":0,"motion":"fixed"},
+                      {"id":"nose","parent":"body","at":[4,4,0],"size":[2,2,2],"color":0,"motion":"fixed"}],
+             "animations":[{"name":"Roll","trigger":"idle","seconds":2,
+               "tracks":[{"part":"body","frames":[[0,0,0],[0,0,90]]}]}]}]}
+            """;
+        Files.writeString(file, json);
+        var spec = CreaturePack.load(file).getFirst();
+        assertNull(spec.clip(false, true));
+        assertNull(spec.clip(true, false));
+        var clip = spec.clip(false, false);
+        assertEquals(Math.PI/4, clip.track("body").radians(.75f, 2), .0001);
+        var poses = StudioPose.transforms(spec, clip, 20, 1);
+        assertSame(poses.get("body"), poses.get("nose"));
+        var nose = poses.get("nose").transformPosition(new org.joml.Vector3f(4f/64, 4f/64, 0));
+        assertEquals(0, nose.x, .0001);
+        assertEquals(.5, nose.y, .0001);
+        for (String bad : new String[]{json.replace("90", "181"), json.replace("idle", "unknown"),
+                json.replace("body", "other").replace("part\":\"other", "part\":\"missing")}) {
+            Files.writeString(file, bad);
+            assertThrows(IllegalArgumentException.class, () -> CreaturePack.load(file));
+        }
+    }
 }

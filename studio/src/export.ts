@@ -24,6 +24,45 @@ function bedrock(c: Creature, r: Files, b: Files) {
     geometry = "geometry.studio." + id,
     animation = "animation.studio." + id,
     controller = "controller.render.studio." + id;
+  const clips = c.animations ?? [];
+  const conditions = {
+    sit: "query.is_sitting",
+    walk: "!query.is_sitting && query.modified_move_speed > 0.02",
+    idle: "!query.is_sitting && query.modified_move_speed <= 0.02",
+  };
+  const custom: Record<string, unknown> = {};
+  const aliases: Record<string, string> = { move: animation };
+  for (const clip of clips) {
+    const key = animation + "." + clip.trigger;
+    aliases[clip.trigger] = key;
+    const duration = +(clip.seconds / c.tempo).toFixed(5);
+    custom[key] = {
+      loop: true,
+      animation_length: duration,
+      bones: Object.fromEntries(
+        clip.tracks.map(({ part, frames }) => {
+          // Bedrock's model X is mirrored relative to the Fabric model.
+          const rotations = frames.map(([x, y, z]) => [-x, -y, z]);
+          const rotation =
+            frames.length === 1
+              ? rotations[0]
+              : Object.fromEntries(
+                  [...rotations, rotations[0]].map((v, i) => [
+                    ((duration * i) / frames.length).toFixed(5),
+                    v,
+                  ]),
+                );
+          return [part, { rotation }];
+        }),
+      ),
+    };
+  }
+  const animate = clips.length
+    ? [
+        { move: clips.map((a) => `!(${conditions[a.trigger]})`).join(" && ") },
+        ...clips.map((a) => ({ [a.trigger]: conditions[a.trigger] })),
+      ]
+    : ["move"];
   const bones = parts.map((p) => {
     const pivot = [p.at[0], p.at[1], -p.at[2]];
     return {
@@ -63,8 +102,8 @@ function bedrock(c: Creature, r: Files, b: Files) {
         materials: { default: "entity_alphatest" },
         textures: { default: "textures/entity/" + id },
         geometry: { default: geometry },
-        animations: { move: animation },
-        scripts: { animate: ["move"] },
+        animations: aliases,
+        scripts: { animate },
         render_controllers: [controller],
         spawn_egg: { base_color: c.colors[0], overlay_color: c.colors[1] },
       },
@@ -84,6 +123,7 @@ function bedrock(c: Creature, r: Files, b: Files) {
   r[`animations/${id}.json`] = json({
     format_version: "1.8.0",
     animations: {
+      ...custom,
       [animation]: {
         loop: true,
         bones: Object.fromEntries(
@@ -288,26 +328,52 @@ export function bundle(
     ] = r[`textures/entity/${id}.png`] = texture;
     bedrock(c, r, b);
     if (target === "Paper") {
-      j[`assets/studio/items/${id}.json`] = json({
-        model: { type: "minecraft:model", model: "studio:item/" + id },
-      });
-      j[`assets/studio/models/item/${id}.json`] = json({
-        textures: { skin: "studio:item/" + id, particle: "studio:item/" + id },
-        elements: c.parts.map((p) => {
-          const point = (s: number) =>
-            p.at.map((v, i) => 8 + (v + (s * p.size[i]) / 2) / 4);
-          return {
-            from: point(-1),
-            to: point(1),
-            faces: Object.fromEntries(
-              ["north", "south", "east", "west", "up", "down"].map((f) => [
-                f,
-                { texture: "#skin", uv: [0, p.color * 2, 1, p.color * 2 + 1] },
-              ]),
-            ),
-          };
-        }),
-      });
+      // Rigid descendants share their closest animated ancestor's display.
+      const groups = new Map<string, Creature["parts"]>([[id, c.parts]]);
+      if (c.animations?.length) {
+        const moving = new Set(
+          c.animations.flatMap((a) => a.tracks.map((t) => t.part)),
+        );
+        const owners = new Map<string, string>();
+        for (const part of c.parts) {
+          const owner =
+            !part.parent || moving.has(part.id)
+              ? part.id
+              : owners.get(part.parent)!;
+          owners.set(part.id, owner);
+          const path = `${id}/${owner}`;
+          if (!groups.has(path)) groups.set(path, []);
+          groups.get(path)!.push(part);
+        }
+      }
+      for (const [path, parts] of groups) {
+        j[`assets/studio/items/${path}.json`] = json({
+          model: { type: "minecraft:model", model: "studio:item/" + path },
+        });
+        j[`assets/studio/models/item/${path}.json`] = json({
+          textures: {
+            skin: "studio:item/" + id,
+            particle: "studio:item/" + id,
+          },
+          elements: parts.map((p) => {
+            const point = (s: number) =>
+              p.at.map((v, i) => 8 + (v + (s * p.size[i]) / 2) / 4);
+            return {
+              from: point(-1),
+              to: point(1),
+              faces: Object.fromEntries(
+                ["north", "south", "east", "west", "up", "down"].map((f) => [
+                  f,
+                  {
+                    texture: "#skin",
+                    uv: [0, p.color * 2, 1, p.color * 2 + 1],
+                  },
+                ]),
+              ),
+            };
+          }),
+        });
+      }
     }
   }
   if (target === "Bedrock")

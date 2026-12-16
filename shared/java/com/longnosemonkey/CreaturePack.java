@@ -9,7 +9,30 @@ public record CreaturePack(int version, List<Spec> creatures) {
     public record Part(String id, String parent, float[] at, int[] size, int color, String motion) { }
     public record Spec(String id, String name, List<Part> parts, int health, float speed, float width,
                        float height, float tempo, float swing, String tame, String breed, String drop,
-                       String temperament, String habitat) { }
+                       String temperament, String habitat, List<Clip> animations) {
+        public Spec {
+            if (animations == null) animations = List.of(); // original v1 packs
+        }
+        public Clip clip(boolean sitting, boolean moving) {
+            String state = sitting ? "sit" : moving ? "walk" : "idle";
+            for (Clip clip : animations) if (clip.trigger.equals(state)) return clip;
+            return null;
+        }
+    }
+    public record Clip(String name, String trigger, float seconds, List<Track> tracks) {
+        public Track track(String part) {
+            for (Track track : tracks) if (track.part.equals(part)) return track;
+            return null;
+        }
+    }
+    public record Track(String part, int[][] frames) {
+        public float radians(float phase, int axis) {
+            float pos = (phase % 1) * frames.length;
+            int i = (int) pos;
+            int start = frames[i][axis], end = frames[(i+1) % frames.length][axis];
+            return (float) Math.toRadians(start + (end-start)*(pos-i));
+        }
+    }
 
     private static void check(boolean ok) {
         if (!ok) throw new IllegalArgumentException("Invalid Creature Studio pack");
@@ -41,6 +64,22 @@ public record CreaturePack(int version, List<Spec> creatures) {
                     check(Set.of("head","wing","leg","tail","fixed").contains(p.motion));
                     for (float x : p.at) check(Math.abs(x) <= 48);
                     for (int d : p.size) check(d >= 1 && d <= 24);
+                }
+                Set<String> triggers = new HashSet<>();
+                for (Clip clip : s.animations) {
+                    check(Set.of("idle", "walk", "sit").contains(clip.trigger) && triggers.add(clip.trigger));
+                    check(!clip.trigger.equals("sit") || !s.tame.equals("none"));
+                    check(!clip.name.isBlank() && clip.name.length() <= 32 && clip.seconds >= .4f && clip.seconds <= 12);
+                    check(!clip.tracks.isEmpty() && clip.tracks.size() <= 12);
+                    Set<String> targets = new HashSet<>();
+                    for (Track track : clip.tracks) {
+                        check(seen.contains(track.part) && targets.add(track.part));
+                        check(track.frames.length > 0 && track.frames.length <= 16);
+                        for (int[] frame : track.frames) {
+                            check(frame.length == 3);
+                            for (int angle : frame) check(angle >= -180 && angle <= 180);
+                        }
+                    }
                 }
             }
             return pack.creatures;

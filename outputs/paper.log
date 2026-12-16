@@ -25,6 +25,8 @@ MonkeyRulesTest > dyesAndCollarState() PASSED
 
 StudioPackTest > missingPackIsOptional() PASSED
 
+StudioPackTest > customPoseRotatesAboutCenterAndCarriesChildren() PASSED
+
 StudioPackTest > validatesBeforeRegistration() PASSED
 
 MonkeyModelTest > sittingLowersTheBodyAndWalkingSwingsLegs() PASSED
@@ -52,6 +54,6 @@ PackGeneratorTest > packServiceServesThePackWithItsSha1() PASSED
 > Task :check
 > Task :build
 
-BUILD SUCCESSFUL in 1s
+BUILD SUCCESSFUL in 2s
 6 actionable tasks: 2 executed, 4 up-to-date
 Configuration cache entry stored.

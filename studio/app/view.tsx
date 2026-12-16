@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import * as T from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
-import { Creature, pixels } from "../src/model";
+import { Creature, pixels, sampleRotation } from "../src/model";
 import { Grid2x2, Sun, Focus, Play, Pause } from "lucide-react";
 export default function View({ c }: { c: Creature }) {
   const ref = useRef<HTMLDivElement>(null),
@@ -12,6 +12,20 @@ export default function View({ c }: { c: Creature }) {
     [bright, light] = useState(true),
     reset = useRef(() => {}),
     state = useRef({ mode, baby, playing, grid, bright });
+  const previous = useRef(c.animations);
+  useEffect(() => {
+    const changed = c.animations?.find(
+      (a) =>
+        JSON.stringify(a) !==
+        JSON.stringify(previous.current?.find((x) => x.trigger === a.trigger)),
+    );
+    if (changed) {
+      set(changed.trigger[0].toUpperCase() + changed.trigger.slice(1));
+      play(true);
+    }
+    previous.current = c.animations;
+  }, [c.animations]);
+  const active = c.animations?.find((a) => a.trigger === mode.toLowerCase());
   const actions = [
     "Idle",
     "Walk",
@@ -113,7 +127,7 @@ export default function View({ c }: { c: Creature }) {
       last = performance.now();
     renderer.setAnimationLoop((now) => {
       const { mode, baby, playing, bright, grid } = state.current;
-      if (playing) t += Math.min(100, now - last) * 0.001 * c.tempo;
+      if (playing) t += T.MathUtils.clamp(now - last, 0, 100) * 0.001 * c.tempo;
       last = now;
       floor.visible = grid;
       sun.intensity = bright ? 2 : 0.3;
@@ -122,12 +136,26 @@ export default function View({ c }: { c: Creature }) {
         scale = baby ? 0.55 : 1;
       root.scale.setScalar(scale);
       shadow.visible = !baby;
-      root.position.y =
-        scale * (fly ? 6 + Math.sin(t * 4) : sit ? -2 : Math.sin(t * 2) * 0.28);
+      const clip = c.animations?.find((a) => a.trigger === mode.toLowerCase());
+      root.position.y = clip
+        ? 0
+        : scale *
+          (fly ? 6 + Math.sin(t * 4) : sit ? -2 : Math.sin(t * 2) * 0.28);
       const swing = (Math.sin(t * 7) * c.swing * Math.PI) / 180;
       for (const p of c.parts) {
         const m = nodes.get(p.id)!;
         m.rotation.set(0, 0, 0);
+        if (clip) {
+          const track = clip.tracks.find((x) => x.part === p.id);
+          if (track) {
+            const [x, y, z] = sampleRotation(
+              track.frames,
+              t / clip.seconds,
+            ).map(T.MathUtils.degToRad);
+            m.rotation.set(x, y, z, "ZYX");
+          }
+          continue;
+        }
         switch (p.motion) {
           case "head":
             m.rotation.y = Math.sin(t * 1.6) * 0.12;
@@ -173,6 +201,15 @@ export default function View({ c }: { c: Creature }) {
         <small>
           {c.parts.length} cuboids　/　{c.width} × {c.height} blocks
         </small>
+        {active && (
+          <p className="clip-name">
+            {active.name} ·{" "}
+            {active.tracks.every((t) => t.frames.length === 1)
+              ? "Held pose"
+              : `${+(active.seconds / c.tempo).toFixed(2)}s loop`}{" "}
+            · {mode}
+          </p>
+        )}
       </div>
       <div className="tools panel">
         <button title="Reset camera" onClick={() => reset.current()}>
@@ -204,6 +241,11 @@ export default function View({ c }: { c: Creature }) {
             onClick={() => set(a)}
           >
             {a}
+            {c.animations?.some((x) => x.trigger === a.toLowerCase()) && (
+              <span aria-hidden="true" style={{ color: "var(--accent)" }}>
+                ◆
+              </span>
+            )}
           </button>
         ))}
         {c.breed !== "none" && (

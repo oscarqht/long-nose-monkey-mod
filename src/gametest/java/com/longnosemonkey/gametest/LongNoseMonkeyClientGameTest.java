@@ -126,6 +126,10 @@ public class LongNoseMonkeyClientGameTest implements FabricClientGameTest {
 					return mob != null && mob.getMaxHealth() == spec.health()
 						&& mob.getBreedOffspring(s.overworld(), mob).getType() == type;
 				}), "Studio: construct " + spec.id() + " with configured health and same-species offspring");
+				if (!spec.animations().isEmpty()) {
+					this.check(com.longnosemonkey.client.StudioPoseCheck.matches(spec),
+						"Studio: adult and baby model keyframes for " + spec.id() + " (" + spec.animations().size() + " clips)");
+				}
 			});
 			this.check(fromEgg.size() == 1, "right-clicking the ground with the spawn egg spawns exactly one Long-Nose Monkey (found " + fromEgg.size() + ")");
 			this.check(eggsLeft == 1, "survival: the used spawn egg is consumed (2 -> " + eggsLeft + ")");
