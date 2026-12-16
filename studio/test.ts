@@ -1,10 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { unzipSync, strFromU8 } from "fflate";
 import { decode } from "fast-png";
 import { sample, pack, parseReply, pixels, sampleRotation } from "./src/model";
-import { bundle } from "./src/export";
+import { bundle, fabricJar } from "./src/export";
 import { readPlan } from "./src/plan-stream";
 const creatures = [sample(), sample(1), sample(2)];
 creatures[0].animations = [
@@ -229,4 +229,35 @@ test("Bedrock manifests use distinct v4 IDs without crypto.randomUUID", () => {
     if (original) Object.defineProperty(crypto, "randomUUID", original);
     else Reflect.deleteProperty(crypto, "randomUUID");
   }
+});
+
+test("Fabric JAR contains the mod entrypoints, embedded pack and named spawn eggs", () => {
+  const bytes = fabricJar(readFileSync("public/Fabric-loader.jar"), creatures);
+  const files = unzipSync(bytes),
+    meta = json(files["fabric.mod.json"]);
+  assert.equal(meta.id, "longnosemonkey");
+  for (const entry of [...meta.entrypoints.main, ...meta.entrypoints.client])
+    assert.ok(files[entry.replaceAll(".", "/") + ".class"]);
+  assert.deepEqual(json(files["studio/creatures.json"]).creatures, creatures);
+  for (const c of creatures) {
+    const egg = c.id + "_spawn_egg";
+    assert.equal(
+      json(files["assets/studio/lang/en_us.json"])["item.studio." + egg],
+      c.name + " Spawn Egg",
+    );
+    assert.equal(
+      json(files[`assets/studio/items/${egg}.json`]).model.model,
+      "studio:item/" + egg,
+    );
+    assert.equal(
+      json(files[`assets/studio/models/item/${egg}.json`]).textures.layer0,
+      "studio:item/" + egg,
+    );
+    assert.equal(
+      decode(files[`assets/studio/textures/item/${egg}.png`]).width,
+      16,
+    );
+  }
+  if (process.env.SAMPLES)
+    writeFileSync("../outputs/woodland-Fabric.jar", bytes);
 });

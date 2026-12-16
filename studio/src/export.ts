@@ -1,5 +1,5 @@
 import { uuidV4 } from "./uuid";
-import { strToU8, zipSync } from "fflate";
+import { strToU8, strFromU8, unzipSync, zipSync } from "fflate";
 import { encode } from "fast-png";
 import { Creature, pack, pixels } from "./model";
 type Files = Record<string, Uint8Array>;
@@ -289,6 +289,65 @@ function bedrock(c: Creature, r: Files, b: Files) {
       },
     });
 }
+// Use the creature palette for a distinct, transparent inventory sprite.
+function eggIcon(colors: string[]) {
+  const pattern = [
+    "     ######     ",
+    "    #......#    ",
+    "   #..**....#   ",
+    "   #..**..**#   ",
+    "  #.......***#  ",
+    "  #.**.....**#  ",
+    " #.****.......# ",
+    " #.***...**...# ",
+    " #......****..# ",
+    " #......***...# ",
+    " #..**......**# ",
+    " #.****.....**# ",
+    "  #.**..**...#  ",
+    "   #....**..#   ",
+    "    ##....##    ",
+    "      ####      ",
+  ];
+  const data = new Uint8Array(16 * 16 * 4);
+  for (const [i, pixel] of [...pattern.join("")].entries()) {
+    if (pixel === " ") continue;
+    const rgb = parseInt(colors[pixel === "*" ? 3 : 0].slice(1), 16);
+    const shade = pixel === "#" ? 0.45 : i >= 160 ? 0.8 : 1;
+    data.set(
+      [
+        ((rgb >> 16) & 255) * shade,
+        ((rgb >> 8) & 255) * shade,
+        (rgb & 255) * shade,
+        255,
+      ],
+      i * 4,
+    );
+  }
+  return encode({ width: 16, height: 16, channels: 4, data });
+}
+
+export function fabricJar(loader: Uint8Array, creatures: Creature[]) {
+  const mod = unzipSync(loader);
+  const metadata = JSON.parse(strFromU8(mod["fabric.mod.json"]));
+  if (
+    metadata.id !== "longnosemonkey" ||
+    !mod["com/longnosemonkey/StudioMob.class"]
+  )
+    throw Error("Invalid Fabric loader");
+  const files = unzipSync(bundle("Fabric", creatures));
+  const assets = unzipSync(files["studio-java.zip"]);
+  metadata.name = "Creature Studio: " + creatures.map((c) => c.name).join(", ");
+  metadata.description =
+    "Creature Studio pack with Creative spawn eggs. Includes Long-Nose Monkey.";
+  return zipSync({
+    ...mod,
+    ...assets,
+    "fabric.mod.json": json(metadata),
+    "studio/creatures.json": files["creatures.json"],
+  });
+}
+
 export function bundle(
   target: "Paper" | "Fabric" | "Bedrock",
   creatures: Creature[],
@@ -306,6 +365,19 @@ export function bundle(
   const names = Object.fromEntries(
     creatures.map((c) => ["entity.studio." + c.id, c.name]),
   );
+  if (target === "Fabric")
+    for (const c of data.creatures) {
+      const egg = c.id + "_spawn_egg";
+      names["item.studio." + egg] = c.name + " Spawn Egg";
+      j[`assets/studio/items/${egg}.json`] = json({
+        model: { type: "minecraft:model", model: "studio:item/" + egg },
+      });
+      j[`assets/studio/models/item/${egg}.json`] = json({
+        parent: "minecraft:item/generated",
+        textures: { layer0: "studio:item/" + egg },
+      });
+      j[`assets/studio/textures/item/${egg}.png`] = eggIcon(c.colors);
+    }
   j["assets/studio/lang/en_us.json"] = json(names);
   r["texts/languages.json"] = json(["en_US"]);
   r["texts/en_US.lang"] = strToU8(
