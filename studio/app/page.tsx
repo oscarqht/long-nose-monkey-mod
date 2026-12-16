@@ -39,7 +39,7 @@ const providers = {
 type Turn = { role: "user" | "assistant"; text: string; images?: string[] };
 const targets = {
   Fabric:
-    "Install the mod and definitions on both sides, plus the client textures. Ground navigation only.",
+    "Minecraft 26.3 + Fabric API. Add the .jar directly to Mods on both sides. Includes Long-Nose Monkey; disable older copies. Restart and search Creative → Spawn Eggs.",
   Paper:
     "Java resource pack + Geyser pack and plugin. Wolf physics and instincts. Custom poses require the updated loader and matching resource packs. Flight is preview only.",
   Bedrock:
@@ -67,6 +67,7 @@ export default function Studio() {
     [hist, record] = useState<Record<string, Turn[]>>({}),
     [draft, type] = useState(""),
     [images, attach] = useState<string[]>([]),
+    [exportError, setExportError] = useState(""),
     [error, fail] = useState(""),
     [progress, status] = useState(""),
     [seconds, time] = useState(0),
@@ -213,14 +214,34 @@ export default function Studio() {
     }
   }
   async function download(target: keyof typeof targets) {
-    const { bundle } = await import("../src/export");
-    const bytes = bundle(target, list);
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(new Blob([new Uint8Array(bytes)]));
-    a.download =
-      "woodland-" + target + (target === "Bedrock" ? ".mcaddon" : ".zip");
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    setExportError("");
+    try {
+      const { bundle, fabricJar } = await import("../src/export");
+      let bytes: Uint8Array;
+      if (target === "Fabric") {
+        const response = await fetch("/Fabric-loader.jar", {
+          cache: "no-cache",
+        });
+        if (!response.ok) throw Error("Fabric loader not available");
+        bytes = fabricJar(new Uint8Array(await response.arrayBuffer()), list);
+      } else bytes = bundle(target, list);
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(new Blob([new Uint8Array(bytes)]));
+      a.download =
+        "woodland-" +
+        target +
+        (target === "Bedrock"
+          ? ".mcaddon"
+          : target === "Fabric"
+            ? ".jar"
+            : ".zip");
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    } catch {
+      setExportError(
+        `Could not create ${target} export. Refresh the studio and try again.`,
+      );
+    }
   }
   function field(k: keyof typeof options, label: string) {
     return (
@@ -698,6 +719,7 @@ export default function Studio() {
                 <p>
                   {list.length} creatures · {list.map((x) => x.name).join(", ")}
                 </p>
+                {exportError && <p role="alert">{exportError}</p>}
                 {(Object.keys(targets) as (keyof typeof targets)[]).map((t) => (
                   <div key={t}>
                     <button className="primary" onClick={() => download(t)}>
