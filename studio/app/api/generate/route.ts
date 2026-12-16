@@ -23,7 +23,7 @@ async function readJSON(stream: AsyncIterable<Uint8Array>, limit: number) {
 }
 
 const hints: Record<number, string> = {
-  400: "Check image, model and medium reasoning support or shorten the conversation.",
+  400: "Check image, model and high reasoning support or shorten the conversation.",
   401: "Check the API key.",
   403: "Check key permissions.",
   413: "Use smaller images.",
@@ -156,7 +156,7 @@ export async function POST(request: Request) {
         req.end(
           JSON.stringify({
             model,
-            reasoning_effort: "medium",
+            reasoning_effort: "high",
             messages,
             stream,
           }),
