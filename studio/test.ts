@@ -206,3 +206,27 @@ test("state driven Bedrock and Geyser clips and Paper rigid child groups", () =>
     assert.ok(clips[desc.animations.walk]);
   }
 });
+
+test("Bedrock manifests use distinct v4 IDs without crypto.randomUUID", () => {
+  const original = Object.getOwnPropertyDescriptor(crypto, "randomUUID");
+  Object.defineProperty(crypto, "randomUUID", {
+    configurable: true,
+    value: undefined,
+  });
+  try {
+    const files = unzipSync(bundle("Bedrock", [sample()]));
+    const ids = Object.values(files).flatMap((bytes) => {
+      const manifest = json(unzipSync(bytes)["manifest.json"]);
+      return [manifest.header.uuid, manifest.modules[0].uuid];
+    });
+    assert.equal(new Set(ids).size, 4);
+    for (const id of ids)
+      assert.match(
+        id,
+        /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/,
+      );
+  } finally {
+    if (original) Object.defineProperty(crypto, "randomUUID", original);
+    else Reflect.deleteProperty(crypto, "randomUUID");
+  }
+});
