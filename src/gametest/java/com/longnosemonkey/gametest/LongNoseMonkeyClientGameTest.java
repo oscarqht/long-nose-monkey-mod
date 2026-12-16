@@ -4,6 +4,7 @@ import com.longnosemonkey.LongNoseMonkeyMod;
 import com.longnosemonkey.entity.LongNoseMonkey;
 import com.longnosemonkey.registry.ModEntities;
 import com.longnosemonkey.registry.ModItems;
+import com.longnosemonkey.StudioMob;
 import com.longnosemonkey.registry.ModSounds;
 import com.mojang.datafixers.util.Pair;
 import java.io.IOException;
@@ -111,6 +112,27 @@ public class LongNoseMonkeyClientGameTest implements FabricClientGameTest {
 			BlockPos origin = server.computeOnServer(s -> player(s).blockPosition());
 			this.log("flat world origin " + origin.toShortString());
 			server.runOnServer(s -> buildJungleBackdrop(s.overworld(), origin));
+
+			for (var entry : StudioMob.TYPES.entrySet()) {
+				var spec = entry.getValue();
+				var egg = BuiltInRegistries.ITEM.getValue(net.minecraft.resources.Identifier.fromNamespaceAndPath("studio", spec.id() + "_spawn_egg"));
+				this.check(context.computeOnClient(mc -> {
+					var stack = new ItemStack(egg);
+					return BuiltInRegistries.CREATIVE_MODE_TAB.getValueOrThrow(CreativeModeTabs.SPAWN_EGGS).contains(stack)
+						&& stack.getHoverName().getString().equals(spec.name() + " Spawn Egg");
+				}), "Studio: Creative tab contains named egg for " + spec.name());
+				server.runOnServer(s -> player(s).setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(egg)));
+				teleport(server, context, origin.getX() + 0.5, origin.getY(), origin.getZ() + 0.5, 0.0F, 55.0F);
+				context.waitTicks(6);
+				context.getInput().pressKey(options -> options.keyUse);
+				context.waitTicks(10);
+				this.check(server.computeOnServer(s -> {
+					var mobs = s.overworld().getEntitiesOfClass(StudioMob.class, player(s).getBoundingBox().inflate(8));
+					boolean correct = mobs.size() == 1 && mobs.getFirst().getType() == entry.getKey();
+					mobs.forEach(StudioMob::discard);
+					return correct;
+				}), "Studio: right-click spawns " + spec.name());
+			}
 
 			// ------------------------------------------------------------------ spawn egg (real right-click)
 			server.runOnServer(s -> player(s).setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(ModItems.LONG_NOSE_MONKEY_SPAWN_EGG, 2)));
