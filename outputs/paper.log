@@ -1,0 +1,57 @@
+Calculating task graph as configuration cache cannot be reused because cached artifact information for org.geysermc.event:events:1.1-SNAPSHOT has expired.
+Invalid Java installation found at '/Library/Java/JavaVirtualMachines/temurin-8.jdk/Contents/Home' (MacOS java_home) auto-detected. It will be re-checked in the next build. If the configuration cache is enabled, the re-check will happen only after the cache is invalidated. This might have performance impact if it keeps failing. Run the 'javaToolchains' task for more details.
+Invalid Java installation found at '/Library/Java/JavaVirtualMachines/microsoft-11.jdk/Contents/Home' (MacOS java_home) auto-detected. It will be re-checked in the next build. If the configuration cache is enabled, the re-check will happen only after the cache is invalidated. This might have performance impact if it keeps failing. Run the 'javaToolchains' task for more details.
+> Task :processTestResources NO-SOURCE
+> Task :compileJava UP-TO-DATE
+> Task :generatePacks UP-TO-DATE
+> Task :processResources UP-TO-DATE
+> Task :classes UP-TO-DATE
+> Task :jar UP-TO-DATE
+> Task :assemble UP-TO-DATE
+> Task :compileTestJava
+> Task :testClasses
+
+> Task :test
+
+MonkeyRulesTest > walkAnimationMatchesVanilla() PASSED
+
+MonkeyRulesTest > skittishness() PASSED
+
+MonkeyRulesTest > foods() PASSED
+
+MonkeyRulesTest > babiesAndOwnership() PASSED
+
+MonkeyRulesTest > dyesAndCollarState() PASSED
+
+StudioPackTest > missingPackIsOptional() PASSED
+
+StudioPackTest > validatesBeforeRegistration() PASSED
+
+MonkeyModelTest > sittingLowersTheBodyAndWalkingSwingsLegs() PASSED
+
+MonkeyModelTest > displayMatrixCompensatesItemDisplayRotation() PASSED
+
+MonkeyModelTest > noseFacesTheBodyYaw() PASSED
+
+MonkeyModelTest > bedrockPivotsAreAbsolute() PASSED
+
+MonkeyModelTest > feetTouchTheGroundAndHeadIsOnTop() PASSED
+
+PackGeneratorTest > bedrockGeometryUsesVanillaAxisConventions() PASSED
+
+PackGeneratorTest > mirroredLimbsUseMirroredUvs() PASSED
+
+PackGeneratorTest > javaPackHasEveryPartModelWithValidUvs() PASSED
+
+PackGeneratorTest > bedrockPackDefinesTheCustomEntity() PASSED
+
+PackGeneratorTest > zipsAreDeterministic() PASSED
+
+PackGeneratorTest > packServiceServesThePackWithItsSha1() PASSED
+
+> Task :check
+> Task :build
+
+BUILD SUCCESSFUL in 1s
+6 actionable tasks: 2 executed, 4 up-to-date
+Configuration cache entry stored.

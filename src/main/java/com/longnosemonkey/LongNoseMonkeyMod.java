@@ -24,6 +24,7 @@ public class LongNoseMonkeyMod implements ModInitializer {
 		ModEntities.init();
 		ModItems.init();
 		ModSpawns.init();
+		StudioMob.init();
 		LOGGER.info("Long-Nose Monkey loaded");
 	}
 }

@@ -1,0 +1,32 @@
+Calculating task graph as no cached configuration is available for tasks: test build
+
+> Configure project :
+Fabric Loom: 1.20.2
+
+> Task :processClientResources NO-SOURCE
+> Task :validateAccessWidener NO-SOURCE
+> Task :processTestResources NO-SOURCE
+> Task :processIncludeJars UP-TO-DATE
+> Task :processResources UP-TO-DATE
+> Task :compileJava UP-TO-DATE
+> Task :classes UP-TO-DATE
+> Task :sourcesJar
+
+> Task :compileClientJava
+Note: Some input files use or override a deprecated API.
+Note: Recompile with -Xlint:deprecation for details.
+
+> Task :clientClasses
+> Task :compileTestJava NO-SOURCE
+> Task :testClasses UP-TO-DATE
+> Task :test NO-SOURCE
+> Task :check UP-TO-DATE
+> Task :jar
+> Task :assemble
+> Task :build
+
+[Incubating] Problems report is available at: file://build/reports/problems/problems-report.html
+
+BUILD SUCCESSFUL in 998ms
+6 actionable tasks: 3 executed, 3 up-to-date
+Configuration cache entry stored.

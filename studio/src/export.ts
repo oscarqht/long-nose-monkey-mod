@@ -1,0 +1,324 @@
+import { strToU8, zipSync } from "fflate";
+import { encode } from "fast-png";
+import { Creature, pack, pixels } from "./model";
+type Files = Record<string, Uint8Array>;
+const json = (x: unknown) => strToU8(JSON.stringify(x));
+function manifest(type: string, uuid: string, dependency?: string) {
+  const version = [1, 0, 0];
+  return json({
+    format_version: 2,
+    header: {
+      name: "Woodland " + type,
+      description: "Creature Studio",
+      uuid,
+      version,
+      min_engine_version: [1, 21, 0],
+    },
+    modules: [{ type, uuid: crypto.randomUUID(), version }],
+    dependencies: dependency ? [{ uuid: dependency, version }] : undefined,
+  });
+}
+function bedrock(c: Creature, r: Files, b: Files) {
+  const { id, parts, breed, tame, temperament } = c,
+    identifier = "studio:" + id,
+    geometry = "geometry.studio." + id,
+    animation = "animation.studio." + id,
+    controller = "controller.render.studio." + id;
+  const bones = parts.map((p) => {
+    const pivot = [p.at[0], p.at[1], -p.at[2]];
+    return {
+      name: p.id,
+      parent: p.parent ?? undefined,
+      pivot,
+      cubes: [
+        {
+          origin: pivot.map((x, i) => x - p.size[i] / 2),
+          size: p.size,
+          uv: [0, p.color * 64],
+        },
+      ],
+    };
+  });
+  r[`models/entity/${id}.geo.json`] = json({
+    format_version: "1.12.0",
+    "minecraft:geometry": [
+      {
+        description: {
+          identifier: geometry,
+          texture_width: 256,
+          texture_height: 512,
+          visible_bounds_width: 9,
+          visible_bounds_height: 9,
+          visible_bounds_offset: [0, 1, 0],
+        },
+        bones,
+      },
+    ],
+  });
+  r[`entity/${id}.entity.json`] = json({
+    format_version: "1.10.0",
+    "minecraft:client_entity": {
+      description: {
+        identifier,
+        materials: { default: "entity_alphatest" },
+        textures: { default: "textures/entity/" + id },
+        geometry: { default: geometry },
+        animations: { move: animation },
+        scripts: { animate: ["move"] },
+        render_controllers: [controller],
+        spawn_egg: { base_color: c.colors[0], overlay_color: c.colors[1] },
+      },
+    },
+  });
+  r[`render_controllers/${id}.json`] = json({
+    format_version: "1.8.0",
+    render_controllers: {
+      [controller]: {
+        geometry: "Geometry.default",
+        materials: [{ "*": "Material.default" }],
+        textures: ["Texture.default"],
+      },
+    },
+  });
+  const wave = `math.sin(query.life_time * ${400 * c.tempo}) * ${c.swing}`;
+  r[`animations/${id}.json`] = json({
+    format_version: "1.8.0",
+    animations: {
+      [animation]: {
+        loop: true,
+        bones: Object.fromEntries(
+          parts.map((p) => [
+            p.id,
+            {
+              rotation: [
+                p.motion === "leg"
+                  ? `query.is_sitting ? 65 : ${wave} * ${Math.sign(p.at[0] * p.at[2])} * query.modified_move_speed`
+                  : 0,
+                p.motion === "head"
+                  ? "query.target_y_rotation"
+                  : p.motion === "tail"
+                    ? wave
+                    : 0,
+                p.motion === "wing"
+                  ? `${wave} * ${Math.sign(p.at[0])} * 0.25`
+                  : 0,
+              ],
+            },
+          ]),
+        ),
+      },
+    },
+  });
+  const loot = `loot_tables/entities/${id}.json`;
+  b[loot] = json({
+    pools:
+      c.drop === "none"
+        ? []
+        : [
+            {
+              rolls: 1,
+              entries: [
+                { type: "item", name: "minecraft:" + c.drop, weight: 1 },
+              ],
+            },
+          ],
+  });
+  const adult =
+    breed === "none"
+      ? {}
+      : {
+          "minecraft:breedable": {
+            require_tame: false,
+            breed_items: ["minecraft:" + breed],
+            breeds_with: [
+              {
+                mate_type: identifier,
+                baby_type: identifier,
+                breed_event: { event: "minecraft:entity_born", target: "baby" },
+              },
+            ],
+          },
+          "minecraft:behavior.breed": { priority: 3, speed_multiplier: 1 },
+        };
+  const wild: Record<string, unknown> = {};
+  if (tame !== "none")
+    wild["minecraft:tameable"] = {
+      probability: 1,
+      tame_items: ["minecraft:" + tame],
+      tame_event: { event: "studio:tamed", target: "self" },
+    };
+  if (temperament === "Hostile")
+    wild["minecraft:behavior.nearest_attackable_target"] = {
+      priority: 2,
+      entity_types: [
+        {
+          filters: { test: "is_family", subject: "other", value: "player" },
+          max_dist: 16,
+        },
+      ],
+    };
+  const components: Record<string, unknown> = {
+    "minecraft:type_family": { family: [id, "mob"] },
+    "minecraft:health": { value: c.health, max: c.health },
+    "minecraft:collision_box": { width: c.width, height: c.height },
+    "minecraft:movement": { value: c.speed },
+    "minecraft:movement.basic": {},
+    "minecraft:jump.static": {},
+    "minecraft:navigation.walk": { can_path_over_water: true },
+    "minecraft:physics": {},
+    "minecraft:behavior.float": { priority: 0 },
+    "minecraft:behavior.random_stroll": { priority: 6 },
+    "minecraft:behavior.look_at_player": { priority: 7 },
+    "minecraft:loot": { table: loot },
+  };
+  if (temperament !== "Passive")
+    Object.assign(components, {
+      "minecraft:attack": { damage: 3 },
+      "minecraft:behavior.melee_attack": { priority: 4 },
+      "minecraft:behavior.hurt_by_target": { priority: 1 },
+    });
+  b[`entities/${id}.json`] = json({
+    format_version: "1.21.0",
+    "minecraft:entity": {
+      description: {
+        identifier,
+        is_spawnable: true,
+        is_summonable: true,
+        is_experimental: false,
+      },
+      components,
+      component_groups: {
+        "studio:wild": wild,
+        "studio:tamed": {
+          "minecraft:is_tamed": {},
+          "minecraft:sittable": {},
+          "minecraft:behavior.stay_while_sitting": { priority: 1 },
+          "minecraft:behavior.follow_owner": {
+            priority: 5,
+            speed_multiplier: 1.2,
+            start_distance: 6,
+            stop_distance: 2,
+          },
+        },
+        "studio:adult": adult,
+        "studio:baby": {
+          "minecraft:is_baby": {},
+          "minecraft:scale": { value: 0.55 },
+          "minecraft:ageable": {
+            duration: 1200,
+            grow_up: { event: "studio:grow", target: "self" },
+          },
+        },
+      },
+      events: {
+        "minecraft:entity_spawned": {
+          add: { component_groups: ["studio:wild", "studio:adult"] },
+        },
+        "minecraft:entity_born": {
+          remove: { component_groups: ["studio:adult"] },
+          add: { component_groups: ["studio:wild", "studio:baby"] },
+        },
+        "studio:grow": {
+          remove: { component_groups: ["studio:baby"] },
+          add: { component_groups: ["studio:adult"] },
+        },
+        "studio:tamed": {
+          remove: { component_groups: ["studio:wild"] },
+          add: { component_groups: ["studio:tamed"] },
+        },
+      },
+    },
+  });
+  if (c.habitat !== "manual")
+    b[`spawn_rules/${id}.json`] = json({
+      format_version: "1.8.0",
+      "minecraft:spawn_rules": {
+        description: { identifier, population_control: "animal" },
+        conditions: [
+          {
+            "minecraft:spawns_on_surface": {},
+            "minecraft:weight": { default: 6 },
+            "minecraft:biome_filter": {
+              test: "has_biome_tag",
+              operator: "==",
+              value: c.habitat,
+            },
+          },
+        ],
+      },
+    });
+}
+export function bundle(
+  target: "Paper" | "Fabric" | "Bedrock",
+  creatures: Creature[],
+) {
+  const data = pack.parse({ version: 1, creatures }),
+    r: Files = {},
+    b: Files = {},
+    j: Files = {},
+    uuid = crypto.randomUUID();
+  r["manifest.json"] = manifest("resources", uuid);
+  b["manifest.json"] = manifest("data", crypto.randomUUID(), uuid);
+  j["pack.mcmeta"] = json({
+    pack: { description: "Creature Studio", min_format: 97, max_format: 97 },
+  });
+  const names = Object.fromEntries(
+    creatures.map((c) => ["entity.studio." + c.id, c.name]),
+  );
+  j["assets/studio/lang/en_us.json"] = json(names);
+  r["texts/languages.json"] = json(["en_US"]);
+  r["texts/en_US.lang"] = strToU8(
+    creatures
+      .map(
+        (c) =>
+          `entity.studio:${c.id}.name=${c.name}\nitem.spawn_egg.entity.studio:${c.id}.name=${c.name} Spawn Egg`,
+      )
+      .join("\n"),
+  );
+  for (const c of data.creatures) {
+    const { id } = c,
+      texture = encode({
+        width: 256,
+        height: 512,
+        channels: 4,
+        data: pixels(c),
+      });
+    j[
+      `assets/studio/textures/${target === "Paper" ? "item" : "entity"}/${id}.png`
+    ] = r[`textures/entity/${id}.png`] = texture;
+    bedrock(c, r, b);
+    if (target === "Paper") {
+      j[`assets/studio/items/${id}.json`] = json({
+        model: { type: "minecraft:model", model: "studio:item/" + id },
+      });
+      j[`assets/studio/models/item/${id}.json`] = json({
+        textures: { skin: "studio:item/" + id, particle: "studio:item/" + id },
+        elements: c.parts.map((p) => {
+          const point = (s: number) =>
+            p.at.map((v, i) => 8 + (v + (s * p.size[i]) / 2) / 4);
+          return {
+            from: point(-1),
+            to: point(1),
+            faces: Object.fromEntries(
+              ["north", "south", "east", "west", "up", "down"].map((f) => [
+                f,
+                { texture: "#skin", uv: [0, p.color * 2, 1, p.color * 2 + 1] },
+              ]),
+            ),
+          };
+        }),
+      });
+    }
+  }
+  if (target === "Bedrock")
+    return zipSync({
+      "Woodland-RP.mcpack": zipSync(r),
+      "Woodland-BP.mcpack": zipSync(b),
+    });
+  const files: Files = {
+    "creatures.json": json(data),
+    "studio-java.zip": zipSync(j),
+  };
+  if (target === "Paper") files["studio-geyser.zip"] = zipSync(r);
+  return zipSync(files);
+}

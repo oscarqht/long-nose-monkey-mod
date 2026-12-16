@@ -1,0 +1,100 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { writeFileSync } from "node:fs";
+import { unzipSync, strFromU8 } from "fflate";
+import { decode } from "fast-png";
+import { sample, pack, parseReply, pixels } from "./src/model";
+import { bundle } from "./src/export";
+import { readPlan } from "./src/plan-stream";
+const creatures = [sample(), sample(1), sample(2)];
+const json = (x: Uint8Array) => JSON.parse(strFromU8(x));
+test("reject duplicate IDs, broken hierarchy, executable fields and invalid bounds", () => {
+  const a = sample();
+  for (const value of [
+    [a, a],
+    [{ ...a, health: 0 }],
+    [{ ...a, parts: a.parts.reverse() }],
+    [{ ...a, command: "no" }],
+  ])
+    assert.throws(() => pack.parse({ version: 1, creatures: value }));
+  assert.throws(() => parseReply("bad", "a"));
+  assert.equal(
+    parseReply(
+      JSON.stringify({ message: "done", creature: sample() }),
+      "original",
+    ).creature.id,
+    "original",
+  );
+});
+test("split UTF8 and incomplete stream", async () => {
+  async function* chunks(done = true) {
+    for (const b of Buffer.from(
+      'data: {"choices":[{"delta":{"content":"葉"}}]}\n' +
+        (done ? "data: [DONE]\n" : ""),
+    ))
+      yield Uint8Array.of(b);
+  }
+  assert.equal(await readPlan(chunks(), () => {}), "葉");
+  await assert.rejects(readPlan(chunks(false), () => {}));
+});
+for (const target of ["Bedrock", "Fabric", "Paper"] as const)
+  test(target + " multi-creature roundtrip", () => {
+    const bytes = bundle(target, creatures),
+      outer = unzipSync(bytes);
+    const bed = target === "Bedrock";
+    if (!bed)
+      assert.deepEqual(json(outer["creatures.json"]), {
+        version: 1,
+        creatures,
+      });
+    const assets = unzipSync(
+      outer[bed ? "Woodland-RP.mcpack" : "studio-java.zip"],
+    );
+    for (const c of creatures) {
+      const { id } = c;
+      assert.deepEqual(
+        decode(
+          assets[
+            (bed ? "" : "assets/studio/") +
+              `textures/${target === "Paper" ? "item" : "entity"}/${id}.png`
+          ],
+        ).data,
+        pixels(c),
+      );
+      if (bed) {
+        const bp = unzipSync(outer["Woodland-BP.mcpack"]);
+        assert.equal(
+          json(bp["manifest.json"]).dependencies[0].uuid,
+          json(assets["manifest.json"]).header.uuid,
+        );
+        assert.equal(
+          json(bp[`entities/${id}.json`])["minecraft:entity"].components[
+            "minecraft:health"
+          ].max,
+          c.health,
+        );
+        assert.equal(
+          json(assets[`models/entity/${id}.geo.json`])["minecraft:geometry"][0]
+            .bones.length,
+          c.parts.length,
+        );
+      }
+      if (target === "Paper") {
+        assert.equal(
+          json(assets[`assets/studio/models/item/${id}.json`]).elements.length,
+          c.parts.length,
+        );
+        assert.equal(
+          json(
+            unzipSync(outer["studio-geyser.zip"])[`entity/${id}.entity.json`],
+          )["minecraft:client_entity"].description.identifier,
+          "studio:" + id,
+        );
+      }
+    }
+    if (process.env.SAMPLES)
+      writeFileSync(
+        "../outputs/" + target + (bed ? ".mcaddon" : ".zip"),
+        bytes,
+      );
+  });

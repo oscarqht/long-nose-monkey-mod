@@ -6,6 +6,9 @@ description: Long-Nose Monkey for Paper - server-side port of the Fabric mod for
 authors: [long-nose-monkey-mod]
 softdepend: [Geyser-Spigot, floodgate]
 commands:
+  creature:
+    description: Spawn a Creature Studio species by id.
+    permission: longnosemonkey.spawn
   monkey:
     description: Long-Nose Monkey commands (spawn, egg, pack, count).
     usage: /monkey <spawn|egg|pack|count>

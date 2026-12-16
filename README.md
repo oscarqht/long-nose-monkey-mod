@@ -120,3 +120,7 @@ src/main/resources/assets|data/            generated assets (see above) + fabric
 scripts/                                   asset generators (Python, stdlib only)
 docs/previews/                             generated texture previews
 ```
+
+## AI creature packs
+
+See [Minecraft Creature Studio](studio/README.md) for the standalone Next.js editor, sample packs, loader installation and target differences.
