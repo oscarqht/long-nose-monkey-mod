@@ -1,11 +1,29 @@
 import { useEffect, useState } from "react";
 import type { SharedPack, Snapshot } from "../src/packs";
 
+const selectionKey = "studio-selection-v1";
+
 export function usePacks() {
   const [base, ack] = useState<Snapshot>(),
     [packs, setPacks] = useState<SharedPack[]>([]),
+    [active, activate] = useState(""),
+    [idx, select] = useState(0),
     [error, report] = useState(""),
     [saving, setSaving] = useState(false);
+  const current = packs.find((x) => x.id === active) ?? packs[0],
+    packId = current?.id,
+    creatureId = current?.creatures[idx]?.id;
+  useEffect(() => {
+    if (!packId) return;
+    try {
+      localStorage.setItem(
+        selectionKey,
+        JSON.stringify({ packId, creatureId }),
+      );
+    } catch {
+      // Browser storage is optional; shared packs still work without it.
+    }
+  }, [packId, creatureId]);
   const dirty = !!base && base.packs !== packs;
   useEffect(() => {
     if (base || error) return;
@@ -18,6 +36,21 @@ export function usePacks() {
         if (!response.ok) throw Error();
         const data: Snapshot = await response.json();
         if (!controller.signal.aborted) {
+          try {
+            const saved = JSON.parse(
+              localStorage.getItem(selectionKey) ?? "null",
+            );
+            const pack = data.packs.find((p) => p.id === saved?.packId);
+            if (pack) {
+              activate(pack.id);
+              const index = pack.creatures.findIndex(
+                (c) => c.id === saved.creatureId,
+              );
+              if (index >= 0) select(index);
+            }
+          } catch {
+            // Invalid or unavailable preferences leave the defaults intact.
+          }
           ack(data);
           setPacks(data.packs);
         }
@@ -77,6 +110,10 @@ export function usePacks() {
   return {
     packs,
     setPacks,
+    current,
+    activate,
+    idx,
+    select,
     ready: !!base,
     dirty,
     error,
