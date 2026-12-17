@@ -65,18 +65,23 @@ export async function POST(request: Request) {
   )
     return error(415, "Expected JSON.");
 
+  const endpoint = process.env.VOXELUME_API_ENDPOINT?.trim();
+  const key = process.env.VOXELUME_API_KEY?.trim();
+  if (!endpoint || !key || /[\r\n]/.test(key))
+    return error(503, "Set VOXELUME_API_ENDPOINT and VOXELUME_API_KEY on the server.");
+  let url: URL;
+  try {
+    url = new URL(completionURL(endpoint));
+  } catch {
+    return error(503, "Use HTTPS or local HTTP for VOXELUME_API_ENDPOINT.");
+  }
+
   let override = "";
-  let url: URL, key: string, messages: unknown[];
+  let messages: unknown[];
   try {
     const input = await readJSON(request.body, 24 * 1024 * 1024);
-    if (
-      typeof input.endpoint !== "string" ||
-      typeof input.key !== "string" ||
-      !Array.isArray(input.messages) ||
-      !input.messages.length ||
-      /[\r\n]/.test(input.key)
-    )
-      return error(400, "Invalid provider settings or conversation.");
+    if (!Array.isArray(input?.messages) || !input.messages.length)
+      return error(400, "Invalid conversation.");
     const last = input.messages.at(-1);
     const content = last?.content;
     const hasInput =
@@ -94,8 +99,6 @@ export async function POST(request: Request) {
           );
     if (last?.role !== "user" || !hasInput)
       return error(400, "Provide text or a reference image.");
-    url = new URL(completionURL(input.endpoint));
-    key = input.key;
     messages = input.messages;
     if (
       typeof input.model === "string" &&
@@ -105,10 +108,7 @@ export async function POST(request: Request) {
   } catch (e) {
     return e instanceof TooLarge
       ? error(413, hints[413])
-      : error(
-          400,
-          "Check the endpoint URL and request format. Use HTTPS or configured localhost.",
-        );
+      : error(400, "Invalid request format.");
   }
 
   const timeout = AbortSignal.timeout(providerTimeout);
@@ -147,7 +147,7 @@ export async function POST(request: Request) {
               done(null, address.address, address.family),
             headers: {
               "Content-Type": "application/json",
-              ...(key ? { Authorization: `Bearer ${key}` } : {}),
+              Authorization: `Bearer ${key}`,
             },
           },
           resolve,
