@@ -24,7 +24,7 @@ import {
   sample,
   creature,
   pack,
-  parseReply,
+  generateReply,
   animationPrompt,
   options,
   ranges,
@@ -32,6 +32,7 @@ import {
   collision,
   extreme,
 } from "../src/model";
+import { ZodError } from "zod";
 import { lines, providerTimeout } from "../src/plan-stream";
 import View from "./view";
 type Turn = { role: "user" | "assistant"; text: string; images?: string[] };
@@ -136,7 +137,7 @@ export default function Studio() {
       messages = [
         {
           role: "system",
-          content: `Design a Minecraft creature. For regular edits reply ONLY JSON {"message":"brief changes","creature":full updated object}. Keep the exact fields. Cuboid centers at absolute [x,y,z], +Y up +Z forward, feet y=0, 16px/block before uniform scale (optional scale 0.005..128, default 1). Width and height are BASE collision only, scaled automatically. For new creatures set scale = requested height in blocks / unscaled model height in blocks. For resize-only edits reply ONLY {"message":"brief change","resize":{"height":60}} with exactly one of height, width, length (absolute blocks) or factor (relative multiplier). Current model dimensions in blocks: ${JSON.stringify(dims)}. Player height 1.8, iron golem 2.7. 1-48 parts parent before child, one null root. IDs lowercase snake_case <=31 starting with letter. at -48..48, size integer 1..24, motion fixed/head/leg/tail/wing, color index 0-5, six #rrggbb colors. Choices ${JSON.stringify(options)}, bounds ${JSON.stringify(ranges)}. Health integer. ${animationPrompt} Current state (overrides prior turns): ${JSON.stringify(c)}`,
+          content: `Design a Minecraft creature. For regular edits reply ONLY JSON {"message":"brief changes","creature":full updated object}. Keep the exact fields. Message 1-600 characters. Creature name 1-36 letters (including Chinese), digits, spaces, underscores, apostrophes or hyphens. Clip names 1-32 characters. Cuboid centers at absolute [x,y,z], +Y up +Z forward, feet y=0, 16px/block before uniform scale (optional scale 0.005..128, default 1). Width and height are BASE collision only, scaled automatically. For new creatures set scale = requested height in blocks / unscaled model height in blocks. For resize-only edits reply ONLY {"message":"brief change","resize":{"height":60}} with exactly one of height, width, length (absolute blocks) or factor (relative multiplier). Current model dimensions in blocks: ${JSON.stringify(dims)}. Player height 1.8, iron golem 2.7. Aim for at most 40 parts; count before replying. For tall designs keep every center within bounds by using smaller base geometry and uniform scale. 1-48 parts parent before child, one null root. Unique IDs ASCII lowercase snake_case <=31 starting with letter. at -48..48, size integer 1..24, motion fixed/head/leg/tail/wing, color index 0-5, six #rrggbb colors. Choices ${JSON.stringify(options)}, bounds ${JSON.stringify(ranges)}. Health integer. ${animationPrompt} Current state (overrides prior turns): ${JSON.stringify(c)}`,
         },
         ...turns.map((t) => ({
           role: t.role,
@@ -161,29 +162,40 @@ export default function Studio() {
       if (Date.now() - last > 15000) status("Waiting for more output…");
     }, 1000);
     try {
-      const response = await fetch("/api/generate", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Accept: "application/x-ndjson",
-        },
-        body: JSON.stringify({ model, messages }),
-        signal: AbortSignal.timeout(providerTimeout + 5000),
+      const result = await generateReply(c, async (correction) => {
+        if (correction) status("Correcting invalid creature…");
+        const conversation = correction
+          ? [
+              ...messages,
+              { role: "assistant", content: correction.text },
+              { role: "user", content: correction.feedback },
+            ]
+          : messages;
+        const response = await fetch("/api/generate", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Accept: "application/x-ndjson",
+          },
+          body: JSON.stringify({ model, messages: conversation }),
+          signal: AbortSignal.timeout(providerTimeout + 5000),
+        });
+        let text = "";
+        for await (const line of lines(response.body!, 6e6)) {
+          if (!line.trim()) continue;
+          const e = JSON.parse(line);
+          last = Date.now();
+          if (e.error) throw Error(e.error);
+          if (typeof e.content === "string") text = e.content;
+          status(
+            e.progress
+              ? `Shaping ${e.progress.parts} parts · ${e.progress.characters} chars`
+              : "Designing creature…",
+          );
+        }
+        if (!text) throw Error("Incomplete provider response. Retry.");
+        return text;
       });
-      let text = "";
-      for await (const line of lines(response.body!, 6e6)) {
-        if (!line.trim()) continue;
-        const e = JSON.parse(line);
-        last = Date.now();
-        if (e.error) throw Error(e.error);
-        if (e.content) text = e.content;
-        status(
-          e.progress
-            ? `Shaping ${e.progress.parts} parts · ${e.progress.characters} chars`
-            : "Designing creature…",
-        );
-      }
-      const result = parseReply(text, c);
       edit(result.creature);
       pick(0);
       record({
@@ -193,14 +205,17 @@ export default function Studio() {
       type("");
       attach([]);
     } catch (e) {
-      fail(
-        e instanceof SyntaxError ||
-          (e instanceof Error && e.name === "ZodError")
-          ? "Invalid creature. Your last version is safe. Revise or retry."
-          : e instanceof Error
-            ? e.message
-            : "Could not generate. Retry.",
-      );
+      if (e instanceof ZodError) {
+        const issue = e.issues[0];
+        const field = issue.path.join(".") || "reply";
+        fail(
+          `Invalid creature (${field}: ${issue.code}). Your last version is safe. Revise or retry.`,
+        );
+      } else if (e instanceof SyntaxError) {
+        fail("Invalid JSON. Your last version is safe. Revise or retry.");
+      } else {
+        fail(e instanceof Error ? e.message : "Could not generate. Retry.");
+      }
     } finally {
       clearInterval(timer);
       status("");

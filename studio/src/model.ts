@@ -252,6 +252,28 @@ export function pixels(c: Creature) {
   }
   return data;
 }
+// Only completed replies are eligible for one correction. Transport errors propagate.
+export async function generateReply(
+  current: Creature,
+  request: (correction?: { text: string; feedback: string }) => Promise<string>,
+) {
+  const text = await request();
+  try {
+    return parseReply(text, current);
+  } catch (error) {
+    let reason: string;
+    if (error instanceof SyntaxError) reason = "Malformed JSON";
+    else if (error instanceof z.ZodError)
+      reason = error.issues
+        .slice(0, 6)
+        .map((issue) => `${issue.path.join(".") || "reply"}: ${issue.message}`)
+        .join("; ");
+    else throw error;
+    const feedback = `Correct your previous reply: ${reason}. Preserve the requested design and reply format. Return the complete corrected JSON only.`;
+    return parseReply(await request({ text, feedback }), current);
+  }
+}
+
 export function parseReply(text: string, current: Creature | string) {
   const input = JSON.parse(text.trim().replace(/^```(?:json)?\s*|```$/g, ""));
   const message = z.string().min(1).max(600);
