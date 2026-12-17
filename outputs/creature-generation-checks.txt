@@ -1,0 +1,72 @@
+Creature Studio | Generation regression evidence
+Prompt: 鸵鸟，很长的脖子，傻乎乎的眼神和表情，睡觉的时候会把头插入到泥里
+Production logs did not include the original rejected reply. Both fresh requests using the original instructions passed: Mosswing -> 呆头鸵鸟 (48 parts, maximum center Y 48), New Creature -> 呆头鸵鸟 (43 parts). No production deployment.
+Before (controlled fixture): changed only parts[33].at[1] from 48 to 49 in the first live reply. Valid JSON; parseReply threw ZodError, too_big, maximum 48.
+After: local generateReply with the fixture and one live correction via the existing endpoint. HTTP status, event count, error (undefined means none), content length; then name, part count, maximum Y, triggers:
+Correct your previous reply: creature.parts.33.at.1: Too big: expected number to be <=48. Preserve the requested design and reply format. Return the complete corrected JSON only.
+200 120 undefined 7300
+呆头鸵鸟 48 48 [ 'idle', 'walk', 'sit' ]
+
+
+> test
+> tsx --test test.ts
+
+✔ reject duplicate IDs, broken hierarchy, executable fields and invalid bounds (3.684583ms)
+✔ correct an out-of-bounds tall creature without relaxing validation (2.937291ms)
+✔ failed correction preserves the last creature and never retries transport errors (0.807708ms)
+✔ split UTF8 and incomplete stream (1.332458ms)
+✔ Bedrock multi-creature roundtrip (119.154541ms)
+✔ Fabric multi-creature roundtrip (71.150834ms)
+✔ Paper multi-creature roundtrip (95.382333ms)
+✔ pose patches preserve non-animation data and reject invalid tracks (2.629542ms)
+✔ state driven Bedrock and Geyser clips and Paper rigid child groups (103.220417ms)
+✔ Bedrock manifests use distinct v4 IDs without crypto.randomUUID (16.0515ms)
+✔ Fabric JAR contains the mod entrypoints, embedded pack and named spawn eggs (66.558709ms)
+✔ separate ear and paw surfaces without moving pivots or touching neighbors (0.480083ms)
+✔ resize patches preserve the rig and propagate to every export (170.205208ms)
+ℹ tests 13
+ℹ suites 0
+ℹ pass 13
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 858.522459
+Exit: 0
+
+
+> check
+> tsc --noEmit
+
+Exit: 0
+
+
+> build
+> next build --webpack
+
+▲ Next.js 16.5.2 (webpack)
+✓ Running next.config took 11ms
+
+  Creating an optimized production build ...
+✓ Compiled successfully in 3.4s
+  Running TypeScript ...
+  Finished TypeScript in 355ms ...
+  Collecting page data using 5 workers ...
+  Generating static pages using 5 workers (0/4) ...
+  Generating static pages using 5 workers (1/4) 
+  Generating static pages using 5 workers (2/4) 
+  Generating static pages using 5 workers (3/4) 
+✓ Generating static pages using 5 workers (4/4) in 138ms
+  Finalizing page optimization ...
+  Collecting build traces ...
+
+Route (app)
+┌ ○ /
+├ ○ /_not-found
+└ ƒ /api/generate
+
+
+○  (Static)   prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+Exit: 0

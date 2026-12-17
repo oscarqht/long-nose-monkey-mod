@@ -8,6 +8,7 @@ import {
   collision,
   sample,
   pack,
+  generateReply,
   parseReply,
   pixels,
   sampleRotation,
@@ -81,6 +82,54 @@ test("reject duplicate IDs, broken hierarchy, executable fields and invalid boun
     ).creature.id,
     "original",
   );
+});
+test("correct an out-of-bounds tall creature without relaxing validation", async () => {
+  const current = sample();
+  const reply = {
+    message: "完成",
+    creature: { ...sample(1), name: "呆头鸵鸟" },
+  };
+  const head = reply.creature.parts.find((part) => part.id === "head")!;
+  head.at[1] = 49;
+  const invalid = JSON.stringify(reply);
+  assert.throws(() => parseReply(invalid, current), { name: "ZodError" });
+  const result = await generateReply(current, async (correction) => {
+    if (!correction) return invalid;
+    assert.equal(correction.text, invalid);
+    assert.match(correction.feedback, /creature\.parts\.\d+\.at\.1.*48/);
+    head.at[1] = 48;
+    return JSON.stringify(reply);
+  });
+  assert.equal(result.creature.id, current.id);
+  assert.equal(result.creature.name, "呆头鸵鸟");
+  assert.deepEqual(result.creature.parts, reply.creature.parts);
+});
+test("failed correction preserves the last creature and never retries transport errors", async () => {
+  const current = sample(),
+    snapshot = structuredClone(current);
+  let calls = 0;
+  await assert.rejects(
+    generateReply(current, async (correction) => {
+      calls++;
+      if (!correction) return "{";
+      assert.match(correction.feedback, /Malformed JSON/);
+      return JSON.stringify({
+        message: "bad",
+        creature: { ...current, health: 0 },
+      });
+    }),
+    { name: "ZodError" },
+  );
+  assert.equal(calls, 2);
+  assert.deepEqual(current, snapshot);
+  await assert.rejects(
+    generateReply(current, async () => {
+      calls++;
+      throw new SyntaxError("broken stream");
+    }),
+    /broken stream/,
+  );
+  assert.equal(calls, 3);
 });
 test("split UTF8 and incomplete stream", async () => {
   async function* chunks(done = true) {
