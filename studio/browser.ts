@@ -269,7 +269,14 @@ async function run() {
       const down = await promise;
       const files = unzipSync(readFileSync(await down.path()));
       if (name !== "Bedrock") {
-        const raw = strFromU8(files["creatures.json"]);
+        if (name === "Fabric") {
+          assert.match(down.suggestedFilename(), /\.jar$/);
+          assert.ok(files["fabric.mod.json"]);
+          assert.ok(files["assets/studio/items/mosswing_spawn_egg.json"]);
+        }
+        const raw = strFromU8(
+          files[name === "Fabric" ? "studio/creatures.json" : "creatures.json"],
+        );
         assert.equal(JSON.parse(raw).creatures[0].health, 42);
         assert.equal(JSON.parse(raw).creatures[0].animations.length, 2);
         assert.ok(!raw.includes("fixture-only"));

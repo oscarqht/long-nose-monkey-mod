@@ -25,7 +25,10 @@ class StudioPackTest {
         String pack = "{\"version\":1,\"creatures\":[" + spec + "," + spec.replace("fox", "kit") + "]}";
         Files.writeString(file, pack);
         assertEquals(2, CreaturePack.load(file).size());
-        for (String invalid : new String[]{pack.replace("kit", "fox"), pack.replace("null", "\"body\""),
+        assertEquals(1f, CreaturePack.load(file).getFirst().modelScale());
+        Files.writeString(file, pack.replace("\"width\":1", "\"width\":1,\"scale\":60"));
+        assertEquals(60f, CreaturePack.load(file).getFirst().worldHeight());
+        for (String invalid : new String[]{pack.replace("kit", "fox"), pack.replace("\"width\":1", "\"width\":1,\"scale\":0"), pack.replace("null", "\"body\""),
                 pack.replace("18", "800"), pack.replace("fox", "../fox"), pack.replace("apple", "unknown")}) {
             Files.writeString(file, invalid);
             assertThrows(IllegalArgumentException.class, () -> CreaturePack.load(file));

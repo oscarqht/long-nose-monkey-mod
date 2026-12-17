@@ -123,10 +123,11 @@ final class StudioService implements Listener {
             var old = r.hit.getLocation();
             double dx = old.getX()-loc.getX(), dz = old.getZ()-loc.getZ();
             r.hit.teleport(loc);
-            float scale = w.isAdult() ? 1 : .55f;
-            if (r.hit.getInteractionHeight() != s.height()*scale || r.hit.getInteractionWidth() != s.width()*scale) {
-                r.hit.setInteractionWidth(s.width()*scale);
-                r.hit.setInteractionHeight(s.height()*scale);
+            float age = w.isAdult() ? 1 : .55f;
+            float scale = age * s.modelScale();
+            if (r.hit.getInteractionHeight() != s.worldHeight()*age || r.hit.getInteractionWidth() != s.worldWidth()*age) {
+                r.hit.setInteractionWidth(s.worldWidth()*age);
+                r.hit.setInteractionHeight(s.worldHeight()*age);
             }
             var clip = s.clip(w.isSitting(), dx*dx + dz*dz > .0004);
             var poses = clip == null ? null : StudioPose.transforms(s, clip, w.getTicksLived(), scale);

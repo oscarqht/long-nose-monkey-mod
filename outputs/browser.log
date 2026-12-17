@@ -4,7 +4,7 @@
 ▲ Next.js 16.5.2
 - Local:         http://127.0.0.1:34982
 - Network:       http://127.0.0.1:34982
-✓ Ready in 85ms
+✓ Ready in 91ms
 ✓ Running next.config took 8ms
 PASS real Next route, fixture model fallback, image, SSE, non-stream refinement and history
 PASS animation patch, moving idle loop and held sit pose

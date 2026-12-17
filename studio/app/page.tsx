@@ -1,4 +1,5 @@
 "use client";
+import { uuidV4 } from "../src/uuid";
 import { useState, useRef, useEffect } from "react";
 import {
   Boxes,
@@ -27,6 +28,9 @@ import {
   animationPrompt,
   options,
   ranges,
+  dimensions,
+  collision,
+  extreme,
 } from "../src/model";
 import { lines, providerTimeout } from "../src/plan-stream";
 import View from "./view";
@@ -38,7 +42,7 @@ const providers = {
 type Turn = { role: "user" | "assistant"; text: string; images?: string[] };
 const targets = {
   Fabric:
-    "Install the mod and definitions on both sides, plus the client textures. Ground navigation only.",
+    "Minecraft 26.3 + Fabric API. Add the .jar directly to Mods on both sides. Includes Long-Nose Monkey; disable older copies. Restart and search Creative → Spawn Eggs.",
   Paper:
     "Java resource pack + Geyser pack and plugin. Wolf physics and instincts. Custom poses require the updated loader and matching resource packs. Flight is preview only.",
   Bedrock:
@@ -66,6 +70,7 @@ export default function Studio() {
     [hist, record] = useState<Record<string, Turn[]>>({}),
     [draft, type] = useState(""),
     [images, attach] = useState<string[]>([]),
+    [exportError, setExportError] = useState(""),
     [error, fail] = useState(""),
     [progress, status] = useState(""),
     [seconds, time] = useState(0),
@@ -75,6 +80,8 @@ export default function Studio() {
     file = useRef<HTMLInputElement>(null),
     end = useRef<HTMLDivElement>(null);
   const c = list[idx],
+    dims = dimensions(c),
+    hit = collision(c),
     p = c.parts[part] ?? c.parts[0],
     chat = hist[c.id] ?? [],
     busy = !!progress;
@@ -126,7 +133,7 @@ export default function Studio() {
       {
         ...(copy ? c : sample(1)),
         name: copy ? c.name.slice(0, 30) + " Copy" : "New Creature",
-        id: "mob_" + crypto.randomUUID().slice(0, 8),
+        id: "mob_" + uuidV4().slice(0, 8),
       },
     ]);
     switchTo(list.length);
@@ -141,7 +148,7 @@ export default function Studio() {
       messages = [
         {
           role: "system",
-          content: `Design a Minecraft creature. For regular edits reply ONLY JSON {"message":"brief changes","creature":full updated object}. Keep the exact fields. Cuboid centers at absolute [x,y,z], +Y up +Z forward, feet y=0, 16px/block. 1-48 parts parent before child, one null root. IDs lowercase snake_case <=31 starting with letter. at -48..48, size integer 1..24, motion fixed/head/leg/tail/wing, color index 0-5, six #rrggbb colors. Choices ${JSON.stringify(options)}, bounds ${JSON.stringify(ranges)}. Health integer. ${animationPrompt} Current state (overrides prior turns): ${JSON.stringify(c)}`,
+          content: `Design a Minecraft creature. For regular edits reply ONLY JSON {"message":"brief changes","creature":full updated object}. Keep the exact fields. Cuboid centers at absolute [x,y,z], +Y up +Z forward, feet y=0, 16px/block before uniform scale (optional scale 0.005..128, default 1). Width and height are BASE collision only, scaled automatically. For new creatures set scale = requested height in blocks / unscaled model height in blocks. For resize-only edits reply ONLY {"message":"brief change","resize":{"height":60}} with exactly one of height, width, length (absolute blocks) or factor (relative multiplier). Current model dimensions in blocks: ${JSON.stringify(dims)}. Player height 1.8, iron golem 2.7. 1-48 parts parent before child, one null root. IDs lowercase snake_case <=31 starting with letter. at -48..48, size integer 1..24, motion fixed/head/leg/tail/wing, color index 0-5, six #rrggbb colors. Choices ${JSON.stringify(options)}, bounds ${JSON.stringify(ranges)}. Health integer. ${animationPrompt} Current state (overrides prior turns): ${JSON.stringify(c)}`,
         },
         ...turns.map((t) => ({
           role: t.role,
@@ -212,14 +219,34 @@ export default function Studio() {
     }
   }
   async function download(target: keyof typeof targets) {
-    const { bundle } = await import("../src/export");
-    const bytes = bundle(target, list);
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(new Blob([new Uint8Array(bytes)]));
-    a.download =
-      "woodland-" + target + (target === "Bedrock" ? ".mcaddon" : ".zip");
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    setExportError("");
+    try {
+      const { bundle, fabricJar } = await import("../src/export");
+      let bytes: Uint8Array;
+      if (target === "Fabric") {
+        const response = await fetch("/Fabric-loader.jar", {
+          cache: "no-cache",
+        });
+        if (!response.ok) throw Error("Fabric loader not available");
+        bytes = fabricJar(new Uint8Array(await response.arrayBuffer()), list);
+      } else bytes = bundle(target, list);
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(new Blob([new Uint8Array(bytes)]));
+      a.download =
+        "woodland-" +
+        target +
+        (target === "Bedrock"
+          ? ".mcaddon"
+          : target === "Fabric"
+            ? ".jar"
+            : ".zip");
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    } catch {
+      setExportError(
+        `Could not create ${target} export. Refresh the studio and try again.`,
+      );
+    }
   }
   function field(k: keyof typeof options, label: string) {
     return (
@@ -490,12 +517,87 @@ export default function Studio() {
               </div>
               <h4>
                 <Box />
-                Collision box · blocks
+                Size &amp; scale
+              </h4>
+              <label>
+                Preset
+                <select
+                  value=""
+                  onChange={(e) =>
+                    edit({
+                      scale: Number(e.target.value) / dimensions(c, 1).height,
+                    })
+                  }
+                >
+                  <option value="" disabled>
+                    Set height…
+                  </option>
+                  {Object.entries({
+                    Microscopic: 0.05,
+                    Tiny: 0.25,
+                    Small: 0.75,
+                    Normal: 1.8,
+                    Large: 3,
+                    Giant: 10,
+                    Colossal: 30,
+                    Titan: 60,
+                  }).map(([name, h]) => (
+                    <option
+                      key={name}
+                      value={h}
+                      disabled={h / dimensions(c, 1).height > 128}
+                    >
+                      {name} · {h} blocks
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <div className="row">
+                {(["Scale ×", "Height (blocks)"] as const).map((label, i) => {
+                  const value = i ? dims.height : (c.scale ?? 1);
+                  const base = i ? dimensions(c, 1).height : 1;
+                  return (
+                    <label key={label}>
+                      {label}
+                      <input
+                        key={c.id + value}
+                        type="number"
+                        step="any"
+                        min={base * 0.005}
+                        max={base * 128}
+                        defaultValue={+value.toFixed(5)}
+                        onBlur={(e) => {
+                          if (+e.target.value !== +value.toFixed(5))
+                            edit({ scale: +e.target.value / base });
+                          e.target.value = String(+value.toFixed(5));
+                        }}
+                      />
+                    </label>
+                  );
+                })}
+              </div>
+              <small>
+                {+(dims.height / 1.8).toFixed(3)} players tall · proportions
+                locked
+              </small>
+              {extreme(c) && (
+                <p>
+                  Experimental size. Adult collision is limited to 0.05–128
+                  blocks per axis.
+                </p>
+              )}
+              <h4>
+                <Box />
+                Base collision · at 1×
               </h4>
               <div className="row">
                 {number("width", "Width")}
                 {number("height", "Height")}
               </div>
+              <small>
+                In world: {+hit.width.toFixed(3)} × {+hit.height.toFixed(3)}{" "}
+                blocks
+              </small>
               <h4>
                 <Heart />
                 Attributes
@@ -697,6 +799,21 @@ export default function Studio() {
                 <p>
                   {list.length} creatures · {list.map((x) => x.name).join(", ")}
                 </p>
+                {list.some(extreme) && (
+                  <p>
+                    Experimental sizes: test Fabric spawning and navigation in
+                    open terrain. Bedrock may clip large models or limit
+                    collision sizes.
+                  </p>
+                )}
+                {list.some((x) => (x.scale ?? 1) !== 1) && (
+                  <p>
+                    Paper requires the updated loader. Visuals and interaction
+                    boxes scale, but movement and physical collision still use a
+                    wolf.
+                  </p>
+                )}
+                {exportError && <p role="alert">{exportError}</p>}
                 {(Object.keys(targets) as (keyof typeof targets)[]).map((t) => (
                   <div key={t}>
                     <button className="primary" onClick={() => download(t)}>
