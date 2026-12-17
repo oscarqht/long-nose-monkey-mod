@@ -35,7 +35,7 @@ public final class StudioMob extends TamableAnimal {
         for (Spec s : CreaturePack.load(definitions)) {
             var key = ResourceKey.create(Registries.ENTITY_TYPE, Identifier.fromNamespaceAndPath("studio", s.id()));
             var type = Registry.register(BuiltInRegistries.ENTITY_TYPE, key,
-                EntityType.Builder.of(StudioMob::new, MobCategory.CREATURE).sized(s.width(), s.height()).build(key));
+                EntityType.Builder.of(StudioMob::new, MobCategory.CREATURE).sized(s.worldWidth(), s.worldHeight()).build(key));
             TYPES.put(type, s);
             var eggKey = ResourceKey.create(Registries.ITEM, Identifier.fromNamespaceAndPath("studio", s.id() + "_spawn_egg"));
             var egg = Registry.register(BuiltInRegistries.ITEM, eggKey,

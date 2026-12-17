@@ -82,6 +82,7 @@ export const creature = z
     parts: z.array(part).min(1).max(48),
     health: num(...ranges.health).int(),
     speed: num(...ranges.speed),
+    scale: num(0.005, 128).optional(),
     width: num(...ranges.width),
     height: num(...ranges.height),
     tempo: num(...ranges.tempo),
@@ -114,7 +115,56 @@ export const creature = z
     );
   }, "Use one animation per state, one track per existing part, and enable taming for sitting.");
 export type Creature = z.infer<typeof creature>;
+
+// Rest-pose bounds exclude the tiny rendering offsets used to prevent flicker.
+export function dimensions(c: Creature, scale = c.scale ?? 1) {
+  const extent = (i: number) => {
+    const edge = (sign: number) =>
+      c.parts.map((p) => p.at[i] + (sign * p.size[i]) / 2);
+    return ((Math.max(...edge(1)) - Math.min(...edge(-1))) * scale) / 16;
+  };
+  return { width: extent(0), height: extent(1), length: extent(2) };
+}
+
+export function collision(c: Creature) {
+  const bound = (n: number) =>
+    Math.max(0.05, Math.min(128, n * (c.scale ?? 1)));
+  return { width: bound(c.width), height: bound(c.height) };
+}
+
+export function extreme(c: Creature) {
+  const { width, height, length } = dimensions(c);
+  return (
+    height < 0.2 ||
+    Math.max(width, height, length, ...Object.values(collision(c))) > 4 ||
+    Math.min(...Object.values(collision(c))) < 0.2
+  );
+}
+
 export type Part = Creature["parts"][number];
+// Parent-first order gives later details priority. Expand only the rendered
+// shell, never the pivot, UV dimensions or saved model. Mirror in StudioRenderer.
+export function surfaceOffsets(parts: Part[]) {
+  const offsets = new Map<Part, number>();
+  for (const part of parts) {
+    let offset = 0;
+    for (const [other, layer] of offsets) {
+      const distance = part.at.map((v, i) => Math.abs(v - other.at[i]));
+      if (distance.some((d, i) => d >= (part.size[i] + other.size[i]) / 2))
+        continue; // Disjoint or merely touching, not overlapping.
+      if (
+        distance.some(
+          (d, i) =>
+            Math.abs(d - Math.abs(part.size[i] - other.size[i]) / 2) < 0.0001,
+        )
+      )
+        offset = Math.max(offset, layer + 1 / 64);
+    }
+    offsets.set(part, offset);
+  }
+  return offsets;
+}
+
 export const pack = z
   .strictObject({
     version: z.literal(1),
@@ -205,6 +255,33 @@ export function pixels(c: Creature) {
 export function parseReply(text: string, current: Creature | string) {
   const input = JSON.parse(text.trim().replace(/^```(?:json)?\s*|```$/g, ""));
   const message = z.string().min(1).max(600);
+  if (typeof current !== "string" && input?.resize !== undefined) {
+    const positive = z.number().positive();
+    const { resize } = z
+      .strictObject({
+        message,
+        resize: z.union([
+          z.strictObject({ factor: positive }),
+          z.strictObject({ height: positive }),
+          z.strictObject({ width: positive }),
+          z.strictObject({ length: positive }),
+        ]),
+      })
+      .parse(input);
+    const base = dimensions(current, 1);
+    const scale =
+      "factor" in resize
+        ? (current.scale ?? 1) * resize.factor
+        : "height" in resize
+          ? resize.height / base.height
+          : "width" in resize
+            ? resize.width / base.width
+            : resize.length / base.length;
+    return {
+      message: input.message as string,
+      creature: creature.parse({ ...current, scale }),
+    };
+  }
   if (typeof current !== "string" && input?.animations !== undefined) {
     const patch = z.strictObject({ message, animations }).parse(input);
     return {

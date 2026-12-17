@@ -9,7 +9,10 @@ public record CreaturePack(int version, List<Spec> creatures) {
     public record Part(String id, String parent, float[] at, int[] size, int color, String motion) { }
     public record Spec(String id, String name, List<Part> parts, int health, float speed, float width,
                        float height, float tempo, float swing, String tame, String breed, String drop,
-                       String temperament, String habitat, List<Clip> animations) {
+                       String temperament, String habitat, List<Clip> animations, Float scale) {
+        public float modelScale() { return scale == null ? 1f : scale; }
+        public float worldWidth() { return Math.clamp(width * modelScale(), .05f, 128f); }
+        public float worldHeight() { return Math.clamp(height * modelScale(), .05f, 128f); }
         public Spec {
             if (animations == null) animations = List.of(); // original v1 packs
         }
@@ -49,6 +52,7 @@ public record CreaturePack(int version, List<Spec> creatures) {
             for (Spec s : pack.creatures) {
                 check(ids.add(s.id) && s.id.matches("[a-z][a-z0-9_]{0,30}") && s.name.length() <= 36);
                 check(s.health >= 1 && s.health <= 200 && s.speed >= .05f && s.speed <= .6f);
+                check(s.modelScale() >= .005f && s.modelScale() <= 128f);
                 check(s.width >= .2f && s.width <= 4 && s.height >= .2f && s.height <= 4);
                 check(s.tempo >= .1f && s.tempo <= 4 && s.swing >= 0 && s.swing <= 80);
                 check(foods.contains(s.tame) && foods.contains(s.breed));

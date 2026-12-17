@@ -1,13 +1,20 @@
 import { useEffect, useRef, useState } from "react";
 import * as T from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
-import { Creature, pixels, sampleRotation } from "../src/model";
-import { Grid2x2, Sun, Focus, Play, Pause } from "lucide-react";
+import {
+  Creature,
+  dimensions,
+  pixels,
+  sampleRotation,
+  surfaceOffsets,
+} from "../src/model";
+import { PersonStanding, Grid2x2, Sun, Focus, Play, Pause } from "lucide-react";
 export default function View({ c }: { c: Creature }) {
   const ref = useRef<HTMLDivElement>(null),
     [mode, set] = useState("Idle"),
     [baby, age] = useState(false),
     [playing, play] = useState(true),
+    [compare, showPlayer] = useState(false),
     [grid, toggle] = useState(true),
     [bright, light] = useState(true),
     reset = useRef(() => {}),
@@ -50,8 +57,6 @@ export default function View({ c }: { c: Creature }) {
     el.append(renderer.domElement);
     renderer.setPixelRatio(Math.min(2, devicePixelRatio));
     controls.enableDamping = true;
-    controls.minDistance = 8;
-    controls.maxDistance = 540;
     const size = new ResizeObserver(() => {
       renderer.setSize(el.clientWidth, el.clientHeight);
       camera.aspect = el.clientWidth / el.clientHeight;
@@ -59,8 +64,16 @@ export default function View({ c }: { c: Creature }) {
       reset.current();
     });
     size.observe(el);
+    // Keep the camera in model units; one world block is 16 / scale units.
+    const block = 16 / (c.scale ?? 1);
+    const divisions = Math.max(40, Math.min(1024, 2 * Math.ceil(120 / block)));
     const sun = new T.DirectionalLight(0xfff4da, 2),
-      floor = new T.GridHelper(320, 40, 0x7c948e, 0x879c99),
+      floor = new T.GridHelper(
+        block * divisions,
+        divisions,
+        0x7c948e,
+        0x879c99,
+      ),
       root = new T.Group();
     floor.material.transparent = true;
     floor.material.opacity = 0.23;
@@ -88,8 +101,8 @@ export default function View({ c }: { c: Creature }) {
     map.needsUpdate = true;
     const mat = new T.MeshLambertMaterial({ map }),
       nodes = new Map<string, T.Mesh>();
-    for (const p of c.parts) {
-      const g = new T.BoxGeometry(...p.size),
+    for (const [p, offset] of surfaceOffsets(c.parts)) {
+      const g = new T.BoxGeometry(...p.size.map((d) => d + 2 * offset)),
         uv = g.attributes.uv;
       for (let i = 0; i < uv.count; i++)
         uv.setXY(
@@ -104,9 +117,39 @@ export default function View({ c }: { c: Creature }) {
       (nodes.get(p.parent ?? "") ?? root).add(m);
       nodes.set(p.id, m);
     }
-    const box = new T.Box3().setFromObject(root),
-      center = box.getCenter(new T.Vector3()),
+    const box = new T.Box3().setFromObject(root);
+    const player = new T.Group();
+    const silhouette = new T.MeshBasicMaterial({
+      color: 0x648b90,
+      transparent: true,
+      opacity: 0.7,
+    });
+    if (compare) {
+      for (const [w, h, d, y] of [
+        [0.46, 0.46, 0.46, 1.57],
+        [0.6, 0.68, 0.32, 1],
+        [0.4, 0.66, 0.29, 0.33],
+      ]) {
+        const piece = new T.Mesh(new T.BoxGeometry(w, h, d), silhouette);
+        piece.position.y = y;
+        player.add(piece);
+      }
+      player.scale.setScalar(block);
+      player.position.set(
+        box.min.x - Math.max(block * 0.6, (box.max.x - box.min.x) * 0.15),
+        0,
+        (box.min.z + box.max.z) / 2,
+      );
+      scene.add(player);
+      box.expandByObject(player);
+    }
+    const center = box.getCenter(new T.Vector3()),
       span = box.getSize(new T.Vector3());
+    controls.minDistance = 0.2;
+    controls.maxDistance = Math.max(540, span.length() * 12);
+    camera.far = controls.maxDistance * 2;
+    camera.near = Math.max(0.01, span.length() / 1500);
+    camera.updateProjectionMatrix();
     reset.current = () => {
       controls.target.copy(center);
       camera.position
@@ -186,20 +229,30 @@ export default function View({ c }: { c: Creature }) {
       nodes.forEach((m) => m.geometry.dispose());
       map.dispose();
       mat.dispose();
+      player.children.forEach((piece) => (piece as T.Mesh).geometry.dispose());
+      silhouette.dispose();
       floor.dispose();
       shadow.geometry.dispose();
       shadow.material.dispose();
       renderer.dispose();
       renderer.domElement.remove();
     };
-  }, [c]);
+  }, [c, compare]);
+  const dims = dimensions(
+    c,
+    (c.scale ?? 1) * (baby && c.breed !== "none" ? 0.55 : 1),
+  );
   return (
     <section className="viewport">
       <div ref={ref} className="scene" />
       <div className="info">
         <h1>{c.name}</h1>
         <small>
-          {c.parts.length} cuboids　/　{c.width} × {c.height} blocks
+          {c.parts.length} cuboids　/　
+          {[dims.width, dims.height, dims.length]
+            .map((n) => +n.toFixed(3))
+            .join(" × ")}{" "}
+          blocks (W/H/L)
         </small>
         {active && (
           <p className="clip-name">
@@ -212,6 +265,13 @@ export default function View({ c }: { c: Creature }) {
         )}
       </div>
       <div className="tools panel">
+        <button
+          title="Compare with a 1.8-block player"
+          aria-pressed={compare}
+          onClick={() => showPlayer(!compare)}
+        >
+          <PersonStanding />
+        </button>
         <button title="Reset camera" onClick={() => reset.current()}>
           <Focus />
         </button>
