@@ -367,3 +367,60 @@ h1 {
   max-width: 60vw;
   overflow-wrap: anywhere;
 }
+
+aside[hidden] {
+  display: none;
+}
+header .packSelect {
+  width: auto;
+  max-width: 19vw;
+  color: var(--accent);
+  background: var(--active);
+}
+.emptyPack {
+  grid-column: 2 / -1;
+  display: grid;
+  place-items: center;
+  align-content: center;
+  padding: 40px;
+  text-align: center;
+  background: radial-gradient(ellipse, var(--glow), var(--sky));
+}
+.emptyPack h2 {
+  margin-bottom: 0;
+}
+.emptyPack svg,
+.movePack {
+  color: var(--accent);
+}
+.emptyPack .primary svg {
+  color: inherit;
+}
+.noPacks {
+  grid-column: 1 / -1;
+  gap: 20px;
+}
+.packError {
+  position: fixed;
+  z-index: 10;
+  top: 70px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 12px;
+  border: 1px solid currentColor;
+  background: var(--bg);
+}
+.modal form button {
+  margin-top: 16px;
+}
+.modal button {
+  overflow-wrap: anywhere;
+}
+@media (max-width: 1100px) {
+  header {
+    gap: 4px;
+  }
+  header .packSelect {
+    max-width: 150px;
+  }
+}

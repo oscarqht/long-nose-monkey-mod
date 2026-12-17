@@ -1,3 +1,4 @@
+import { tmpdir } from "node:os";
 import { chromium } from "playwright";
 import { createServer } from "node:http";
 import { spawn } from "node:child_process";
@@ -5,7 +6,7 @@ import { setTimeout as pause } from "node:timers/promises";
 import assert from "node:assert/strict";
 import { sample } from "./src/model";
 import { unzipSync, strFromU8 } from "fflate";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync } from "node:fs";
 async function run() {
   let calls = 0,
     streamed = false,
@@ -115,6 +116,7 @@ async function run() {
     {
       env: {
         ...process.env,
+        STUDIO_DATA_DIR: mkdtempSync(tmpdir() + "/browser-packs-"),
         VOXELUME_PRIVATE_ENDPOINT: endpoint,
         VOXELUME_API_ENDPOINT: endpoint,
         VOXELUME_API_KEY: "fixture-only",
@@ -142,7 +144,9 @@ async function run() {
     page.setDefaultTimeout(9000);
     const shot = async (name: string) => {
         await pause(450);
-        await page.screenshot({ path: "../outputs/" + name + ".png" });
+        await page.screenshot({
+          path: (process.env.STUDIO_SHOTS ?? "../outputs/") + name + ".png",
+        });
       },
       title = (x: string) => page.getByTitle(x, { exact: true }).click(),
       click = (x: string) =>
@@ -285,8 +289,10 @@ async function run() {
     assert.equal(await page.getByLabel("Health").inputValue(), "24");
     await shot("switch");
     await title("Duplicate");
+    page.once("dialog", (d) => d.accept());
     await title("Remove");
     await title("Add creature");
+    page.once("dialog", (d) => d.accept());
     await title("Remove");
     await title("New chat");
     await click("Export pack");

@@ -12,7 +12,16 @@ Open the local address Next prints. For production use `npm run build` then `npm
 
 ## Create a pack
 
-Start with Mosswing, Ember Fox and Frostfin. Select a creature or use **+** for a new starter. Chat replaces only the selected entry. Try “Turn this into a purple forest glider with a forked tail” then “Give it 32 health and make it tameable with apples.” Shift+Enter inserts a newline. New chat clears that creature’s messages, not the model. Duplicate before experimenting; removing an entry is immediate. The latest pack is saved in this browser, not synced between devices. Reload clears chats and references. Export before clearing site data.
+Start with Mosswing, Ember Fox and Frostfin. Select a creature or use **+** for a new starter. Chat replaces only the selected entry. Try “Turn this into a purple forest glider with a forked tail” then “Give it 32 health and make it tameable with apples.” Shift+Enter inserts a newline. New chat clears that creature’s messages, not the model. Duplicate before experimenting. Removing a creature or deleting a pack asks for confirmation.
+
+### Shared server storage
+
+Use Node 22.13+ with built-in SQLite (tested on Node 26). Studio initializes Woodland Pack once, then saves to `.studio-data/packs.sqlite` under the Studio working directory. Set `STUDIO_DATA_DIR` to an absolute, writable directory on persistent local disk to override it. Mount that directory across container replacements; stop Studio and back up the directory before migration. A fresh directory starts a separate library. Everyone with server access can read, change and delete every pack without signing in. Keep the server on a trusted network.
+
+Choose **New pack** for an empty pack, use the header selector to switch, and **Manage packs** to rename, delete or refresh. Use **Move to another pack** to transfer a creature atomically; a full destination (16) or matching spawn ID blocks the move. Empty packs accept a starter or a first chat generation, but cannot export. Export includes only the selected pack.
+
+Wait for **Saved · Shared** before leaving. Refresh to see others’ changes. Saves check each changed pack’s revision; a conflict stops saving without replacing the newer server data. Export local work before reloading the server copy and reapplying changes. Retry temporary storage failures. Chats and reference images are transient. If this browser has a valid `studio-v1` library, **Manage packs → Import browser pack → Import and share** explicitly copies it to a new shared pack, leaving the browser original and other packs unchanged.
+
 
 **Basics** shows the stable spawn ID. Rename changes the display name, not this ID. Change numeric fields and press Tab or click away to apply. Width and height describe collision, not visual size. **Parts** edits a cuboid’s size, center, palette slot and motion. Positions are absolute pixel centers (16 pixels/block, +Y up, +Z forward); animation inherits the parent transform. Ask chat to add or reparent parts. **Behavior** selects food, temperament, natural spawning and a single drop. `manual` disables natural spawning and `none` disables the corresponding item action. Drag to orbit, right-drag to pan, scroll to zoom and use the focus icon to reset. The playback bar includes baby scale when breeding is enabled and Fly when wing parts exist.
 

@@ -32,6 +32,7 @@ import {
 } from "../src/model";
 import { ZodError } from "zod";
 import { lines, providerTimeout } from "../src/plan-stream";
+import { usePacks } from "./usePacks";
 import View from "./view";
 type Turn = { role: "user" | "assistant"; text: string; images?: string[] };
 const targets = {
@@ -53,7 +54,17 @@ function Face({ colors: v }: { colors: string[] }) {
   );
 }
 export default function Studio() {
-  const [list, save] = useState(() => [sample(), sample(1), sample(2)]),
+  const {
+    packs,
+    setPacks,
+    ready,
+    dirty,
+    error: storageError,
+    retry,
+  } = usePacks();
+  const [active, activate] = useState(""),
+    [legacy, setLegacy] = useState<Creature[]>(),
+    [name, setName] = useState(""),
     [idx, select] = useState(0),
     [dialog, show] = useState(""),
     [model, configure] = useState(""),
@@ -69,36 +80,76 @@ export default function Studio() {
     uploadSession = useRef(0),
     file = useRef<HTMLInputElement>(null),
     end = useRef<HTMLDivElement>(null);
-  const c = list[idx],
+  const current = packs.find((x) => x.id === active) ?? packs[0],
+    list = current?.creatures ?? [],
+    c = list[idx] ?? sample(1),
     dims = dimensions(c),
     hit = collision(c),
     p = c.parts[part] ?? c.parts[0],
-    chat = hist[c.id] ?? [],
+    chat = list.length ? (hist[c.id] ?? []) : [],
     busy = !!progress;
   useEffect(() => {
     try {
       const raw = localStorage.getItem("studio-v1");
-      if (raw) {
-        const r = pack.safeParse(JSON.parse(raw));
-        if (r.success) save(r.data.creatures);
-      }
+      if (raw) setLegacy(pack.parse(JSON.parse(raw)).creatures);
     } catch {
-      fail("Could not restore saved pack.");
+      /* Unavailable or invalid browser data is never uploaded. */
     }
   }, []);
   useEffect(() => {
     end.current?.scrollIntoView({ block: "nearest" });
   }, [hist, progress, error]);
   function update(next: Creature[]) {
-    save(next);
-    try {
-      localStorage.setItem(
-        "studio-v1",
-        JSON.stringify({ version: 1, creatures: next }),
-      );
-    } catch {
-      fail("Browser storage unavailable. Export before closing.");
+    setPacks(packs.map((x) => (x === current ? { ...x, creatures: next } : x)));
+  }
+  function switchPack(id: string) {
+    activate(id);
+    switchTo(0);
+    record({});
+    inspect("Basics");
+    show("");
+  }
+  function manage(action: string) {
+    setName(
+      action === "Rename pack"
+        ? current.name
+        : action === "Import browser pack"
+          ? "Imported pack"
+          : "",
+    );
+    show(action);
+  }
+  function submitPack() {
+    const title = name.trim();
+    if (!title) return;
+    if (dialog === "Rename pack") {
+      setPacks(packs.map((x) => (x === current ? { ...x, name: title } : x)));
+      show("");
+      return;
     }
+    const id = uuidV4();
+    setPacks([
+      ...packs,
+      {
+        id,
+        name: title,
+        creatures: dialog === "Import browser pack" ? (legacy ?? []) : [],
+      },
+    ]);
+    switchPack(id);
+  }
+  function move(id: string) {
+    setPacks(
+      packs.map((x) =>
+        x === current
+          ? { ...x, creatures: list.filter((y) => y !== c) }
+          : x.id === id
+            ? { ...x, creatures: [...x.creatures, c] }
+            : x,
+      ),
+    );
+    switchTo(0);
+    show("");
   }
   function edit(patch: Partial<Creature>) {
     const r = creature.safeParse({ ...c, ...patch });
@@ -130,6 +181,7 @@ export default function Studio() {
   }
   async function send() {
     if (busy || (!draft.trim() && !images.length)) return;
+    const chatId = list.length ? c.id : "mob_" + uuidV4().slice(0, 8);
     const turns: Turn[] = [...chat, { role: "user", text: draft, images }],
       messages = [
         {
@@ -193,11 +245,12 @@ export default function Studio() {
         if (!text) throw Error("Incomplete provider response. Retry.");
         return text;
       });
-      edit(result.creature);
+      if (list.length) edit(result.creature);
+      else update([{ ...result.creature, id: chatId }]);
       pick(0);
       record({
         ...hist,
-        [c.id]: [...turns, { role: "assistant", text: result.message }],
+        [chatId]: [...turns, { role: "assistant", text: result.message }],
       });
       type("");
       attach([]);
@@ -233,7 +286,10 @@ export default function Studio() {
       const a = document.createElement("a");
       a.href = URL.createObjectURL(new Blob([new Uint8Array(bytes)]));
       a.download =
-        "woodland-" +
+        (current.name === "Woodland Pack"
+          ? "woodland"
+          : current.name.replace(/[^\p{L}\d_-]+/gu, "-")) +
+        "-" +
         target +
         (target === "Bedrock"
           ? ".mcaddon"
@@ -287,7 +343,50 @@ export default function Studio() {
           <Boxes />
           Creature Studio
         </b>
-        <span className="path">/　Woodland Pack</span>
+        <select
+          className="packSelect"
+          aria-label="Shared pack"
+          value={current?.id ?? ""}
+          disabled={busy || !current}
+          onChange={(e) => switchPack(e.target.value)}
+        >
+          {packs.map((x) => (
+            <option key={x.id} value={x.id}>
+              {x.name} · {x.creatures.length}
+            </option>
+          ))}
+        </select>
+        <button disabled={!ready || busy} onClick={() => manage("New pack")}>
+          <Plus /> New pack
+        </button>
+        <button
+          disabled={!ready || busy}
+          onClick={() => manage("Manage packs")}
+        >
+          Manage packs
+        </button>
+        <small role="status">
+          {storageError
+            ? "Not saved"
+            : !ready
+              ? "Loading…"
+              : dirty
+                ? "Saving…"
+                : "Saved · Shared"}
+        </small>
+        {storageError && (
+          <div className="packError panel" role="alert">
+            {storageError}
+            {!storageError.startsWith("Conflict") && (
+              <button onClick={retry}>Retry</button>
+            )}
+            {ready && (
+              <button disabled={busy} onClick={() => location.reload()}>
+                Reload server copy
+              </button>
+            )}
+          </div>
+        )}
         <div className="grow" />
         <button
           title="Provider settings"
@@ -296,12 +395,30 @@ export default function Studio() {
           <Settings2 />
           Model
         </button>
-        <button className="primary" onClick={() => show("Export pack")}>
+        <button
+          className="primary"
+          disabled={!list.length}
+          onClick={() => show("Export pack")}
+        >
           <Download />
           Export pack
         </button>
       </header>
-      <aside>
+      {!current && (
+        <div className="emptyPack noPacks">
+          {ready ? (
+            <>
+              <h2>No shared packs yet</h2>
+              <button className="primary" onClick={() => manage("New pack")}>
+                Create a pack
+              </button>
+            </>
+          ) : (
+            storageError || "Loading shared packs…"
+          )}
+        </div>
+      )}
+      <aside hidden={!current}>
         <fieldset disabled={busy}>
           <h3>
             <Boxes />
@@ -309,15 +426,21 @@ export default function Studio() {
             <i />
             <button
               title="Duplicate"
-              disabled={list.length >= 16}
+              disabled={!list.length || list.length >= 16}
               onClick={() => add(true)}
             >
               <Copy />
             </button>
             <button
               title="Remove"
-              disabled={list.length === 1}
+              disabled={!list.length}
               onClick={() => {
+                if (
+                  !confirm(
+                    `Remove ${c.name} from ${current.name} for everyone?`,
+                  )
+                )
+                  return;
                 update(list.filter((x) => x !== c));
                 switchTo(0);
               }}
@@ -346,6 +469,11 @@ export default function Studio() {
               </button>
             ))}
           </div>
+          {list.length > 0 && packs.length > 1 && (
+            <button className="movePack" onClick={() => show("Move creature")}>
+              Move to another pack…
+            </button>
+          )}
         </fieldset>
         <h3>
           <Sparkles />
@@ -365,7 +493,11 @@ export default function Studio() {
         <article>
           {!chat.length && (
             <>
-              <strong>Let’s shape {c.name}.</strong>
+              <strong>
+                {list.length
+                  ? `Let’s shape ${c.name}.`
+                  : "Describe your first creature."}
+              </strong>
               <p>
                 Describe a new creature or refine this one. Attach an image to
                 guide its look.
@@ -464,8 +596,23 @@ export default function Studio() {
           </div>
         </div>
       </aside>
-      <View key={c.id} c={c} />
-      <aside className="properties">
+      {current && !list.length && (
+        <div className="emptyPack">
+          <Boxes size={44} />
+          <h2>This pack is empty</h2>
+          <p>Describe a creature in AI chat or start with a model.</p>
+          <button
+            className="primary"
+            disabled={busy}
+            onClick={() => add(false)}
+          >
+            <Plus />
+            Add first creature
+          </button>
+        </div>
+      )}
+      {list.length > 0 && <View key={current.id + c.id} c={c} />}
+      <aside hidden={!list.length} className="properties">
         <h3>
           <SlidersHorizontal />
           Properties
@@ -477,7 +624,7 @@ export default function Studio() {
             </button>
           ))}
         </nav>
-        <fieldset disabled={busy} key={c.id}>
+        <fieldset disabled={busy} key={current?.id + c.id}>
           {tab === "Basics" ? (
             <>
               <label>
@@ -737,7 +884,107 @@ export default function Studio() {
                 <X />
               </button>
             </h3>
-            {dialog === "Provider settings" ? (
+            {dialog === "Manage packs" ? (
+              <>
+                <p>Everyone on this server can edit these packs.</p>
+                {packs.map((x) => (
+                  <button
+                    key={x.id}
+                    aria-pressed={x === current}
+                    onClick={() => switchPack(x.id)}
+                  >
+                    {x.name} · {x.creatures.length}/16
+                  </button>
+                ))}
+                {current && (
+                  <>
+                    <button onClick={() => manage("Rename pack")}>
+                      Rename pack
+                    </button>
+                    <button
+                      onClick={() => {
+                        if (
+                          confirm(
+                            `Delete ${current.name} and all ${list.length} creatures for everyone?`,
+                          )
+                        ) {
+                          setPacks(packs.filter((x) => x !== current));
+                          switchPack("");
+                        }
+                      }}
+                    >
+                      <Trash2 />
+                      Delete pack
+                    </button>
+                  </>
+                )}
+                {legacy && (
+                  <button onClick={() => manage("Import browser pack")}>
+                    Import browser pack
+                  </button>
+                )}
+                <button disabled={dirty} onClick={() => location.reload()}>
+                  Refresh shared packs
+                </button>
+              </>
+            ) : dialog === "Move creature" ? (
+              <>
+                <p>
+                  Move {c.name} from {current.name} to:
+                </p>
+                {packs
+                  .filter((x) => x !== current)
+                  .map((x) => {
+                    const reason =
+                      x.creatures.length >= 16
+                        ? "Full"
+                        : x.creatures.some((y) => y.id === c.id)
+                          ? "Matching spawn ID"
+                          : "";
+                    return (
+                      <button
+                        key={x.id}
+                        disabled={!!reason}
+                        onClick={() => move(x.id)}
+                      >
+                        {x.name} · {reason || `${x.creatures.length}/16`}
+                      </button>
+                    );
+                  })}
+              </>
+            ) : ["New pack", "Rename pack", "Import browser pack"].includes(
+                dialog,
+              ) ? (
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  submitPack();
+                }}
+              >
+                <p>
+                  {dialog === "Import browser pack"
+                    ? `Share ${legacy?.length} browser creatures in a new pack with everyone on this server? Your browser copy stays untouched.`
+                    : "This pack is shared with everyone on this server."}
+                </p>
+                <label>
+                  Pack name
+                  <input
+                    autoFocus
+                    required
+                    maxLength={64}
+                    value={name}
+                    onChange={(e) => setName(e.target.value)}
+                  />
+                </label>
+                <button className="primary" disabled={!name.trim()}>
+                  {dialog === "Import browser pack"
+                    ? "Import and share"
+                    : dialog === "Rename pack"
+                      ? "Save name"
+                      : "Create pack"}
+                </button>
+              </form>
+            ) : dialog === "Provider settings" ? (
               <>
                 <p>The server supplies the API endpoint and key.</p>
                 <label>

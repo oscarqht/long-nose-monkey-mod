@@ -1,0 +1,5 @@
+
+> check
+> tsc --noEmit
+
+PASS (exit 0)
