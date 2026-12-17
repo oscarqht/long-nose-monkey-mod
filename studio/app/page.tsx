@@ -1,4 +1,5 @@
 "use client";
+import { pendingGeneration, type PendingGeneration } from "../src/packs";
 import { uuidV4 } from "../src/uuid";
 import { useState, useRef, useEffect } from "react";
 import {
@@ -63,6 +64,11 @@ export default function Studio() {
     select,
     ready,
     dirty,
+    pending,
+    saveGeneration,
+    canRetry,
+    discard,
+    revision,
     error: storageError,
     retry,
   } = usePacks();
@@ -88,7 +94,7 @@ export default function Studio() {
     hit = collision(c),
     p = c.parts[part] ?? c.parts[0],
     chat = list.length ? (hist[c.id] ?? []) : [],
-    busy = !!progress;
+    busy = !!progress || !!pending;
   useEffect(() => {
     try {
       const raw = localStorage.getItem("studio-v1");
@@ -181,7 +187,14 @@ export default function Studio() {
     switchTo(list.length);
   }
   async function send() {
-    if (busy || (!draft.trim() && !images.length)) return;
+    if (
+      busy ||
+      dirty ||
+      storageError ||
+      !current ||
+      (!draft.trim() && !images.length)
+    )
+      return;
     const chatId = list.length ? c.id : "mob_" + uuidV4().slice(0, 8);
     const turns: Turn[] = [...chat, { role: "user", text: draft, images }],
       messages = [
@@ -212,6 +225,7 @@ export default function Studio() {
       if (Date.now() - last > 15000) status("Waiting for more output…");
     }, 1000);
     try {
+      let saved: PendingGeneration | undefined;
       const result = await generateReply(c, async (correction) => {
         if (correction) status("Correcting invalid creature…");
         const conversation = correction
@@ -227,7 +241,11 @@ export default function Studio() {
             "Content-Type": "application/json",
             Accept: "application/x-ndjson",
           },
-          body: JSON.stringify({ model, messages: conversation }),
+          body: JSON.stringify({
+            model,
+            messages: conversation,
+            destination: { packId: current.id, revision, creatureId: chatId },
+          }),
           signal: AbortSignal.timeout(providerTimeout + 5000),
         });
         let text = "";
@@ -236,6 +254,7 @@ export default function Studio() {
           const e = JSON.parse(line);
           last = Date.now();
           if (e.error) throw Error(e.error);
+          if (e.saved) saved = pendingGeneration.parse(e.saved);
           if (typeof e.content === "string") text = e.content;
           status(
             e.progress
@@ -246,8 +265,25 @@ export default function Studio() {
         if (!text) throw Error("Incomplete provider response. Retry.");
         return text;
       });
-      if (list.length) edit(result.creature);
-      else update([{ ...result.creature, id: chatId }]);
+      status("Saving generated creature…");
+      const generated = { ...result.creature, id: chatId };
+      const creatures = list.length
+        ? list.map((x) => (x === c ? generated : x))
+        : [generated];
+      if (
+        !(await saveGeneration(
+          {
+            value: { ...current, creatures },
+            revision,
+            creatureId: chatId,
+          },
+          false,
+          saved,
+        ))
+      )
+        return;
+      if (saved && (saved as PendingGeneration).value.id !== current.id)
+        fail("Pack changed during generation. Saved in a new recovered pack.");
       pick(0);
       record({
         ...hist,
@@ -378,10 +414,30 @@ export default function Studio() {
         {storageError && (
           <div className="packError panel" role="alert">
             {storageError}
-            {!storageError.startsWith("Conflict") && (
+            {pending && (
+              <>
+                {canRetry && (
+                  <button onClick={() => saveGeneration(pending)}>
+                    Retry save
+                  </button>
+                )}
+                <button onClick={() => saveGeneration(pending, true)}>
+                  Save in new pack
+                </button>
+                <button
+                  onClick={() => {
+                    if (confirm("Discard this unsaved generated creature?"))
+                      discard();
+                  }}
+                >
+                  Discard result
+                </button>
+              </>
+            )}
+            {!pending && !storageError.startsWith("Conflict") && (
               <button onClick={retry}>Retry</button>
             )}
-            {ready && (
+            {ready && !pending && (
               <button disabled={busy} onClick={() => location.reload()}>
                 Reload server copy
               </button>
@@ -521,7 +577,7 @@ export default function Studio() {
               {t.text}
             </p>
           ))}
-          {busy && (
+          {progress && (
             <p role="status">
               {progress} · {seconds}s / 240s
             </p>
@@ -589,7 +645,7 @@ export default function Studio() {
             <button
               className="primary"
               title="Send"
-              disabled={busy}
+              disabled={busy || dirty || !!storageError}
               onClick={send}
             >
               <ArrowUp />

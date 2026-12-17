@@ -1,3 +1,4 @@
+import { generationState, pendingGeneration } from "./src/packs";
 import { GET, POST } from "./app/api/packs/route";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -470,4 +471,158 @@ test("shared packs: empty lifecycle, validation, atomic conflict rollback and is
     200,
   );
   assert.deepEqual((await read()).packs, []);
+});
+
+test("seal generation: interrupted save, stale revision and reload after lost acknowledgement", async (t) => {
+  const dir = mkdtempSync(tmpdir() + "/seal-test-"),
+    old = process.env.STUDIO_DATA_DIR;
+  process.env.STUDIO_DATA_DIR = dir;
+  t.after(() => {
+    if (old === undefined) delete process.env.STUDIO_DATA_DIR;
+    else process.env.STUDIO_DATA_DIR = old;
+    rmSync(dir, { recursive: true, force: true });
+  });
+  const initial = await GET().json(),
+    pack = initial.packs[0];
+  const { creature } = await generateReply(sample(), async () =>
+    JSON.stringify({
+      message: "Created",
+      creature: { ...sample(), name: "Snow Seal" },
+    }),
+  );
+  const draft = pendingGeneration.parse({
+    value: { ...pack, creatures: [creature, ...pack.creatures.slice(1)] },
+    creatureId: creature.id,
+    revision: initial.revisions[pack.id],
+  });
+  const submit = (value: typeof draft.value, revision: string) =>
+    POST(
+      new Request("http://localhost/api/packs", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify([{ id: value.id, value, revision }]),
+      }),
+    );
+  assert.equal(generationState(await GET().json(), draft), "retry");
+  assert.equal(
+    (await submit({ ...pack, name: "Changed elsewhere" }, draft.revision!))
+      .status,
+    200,
+  );
+  assert.equal((await submit(draft.value, draft.revision!)).status, 409);
+  const fresh = await GET().json();
+  assert.equal(generationState(fresh, draft), "conflict");
+  assert.equal(
+    (
+      await submit(
+        { ...draft.value, name: fresh.packs[0].name },
+        fresh.revisions[pack.id],
+      )
+    ).status,
+    200,
+  );
+  const reloaded = await GET().json();
+  assert.equal(generationState(reloaded, draft), "saved");
+  assert.deepEqual(reloaded.packs[0].creatures[0], creature);
+  assert.equal(reloaded.packs[0].name, "Changed elsewhere");
+});
+
+test("generation commits after disconnect and preserves concurrent changes", async (t) => {
+  const { createServer } = await import("node:http");
+  const { POST: generate } = await import("./app/api/generate/route");
+  const dir = mkdtempSync(tmpdir() + "/studio-generation-");
+  const name = "Harbor Seal";
+  const content = JSON.stringify({
+    message: "Done",
+    creature: { ...sample(), name },
+  });
+  let finish: () => void = () => assert.fail("no stream");
+  const provider = createServer(async (req, res) => {
+    let body = "";
+    for await (const part of req) body += part;
+    if (!JSON.parse(body).stream) {
+      res.setHeader("Content-Type", "application/json");
+      res.end(JSON.stringify({ choices: [{ message: { content } }] }));
+      return;
+    }
+    finish = () =>
+      res.end(
+        "data: " +
+          JSON.stringify({ choices: [{ delta: { content } }] }) +
+          "\n\ndata: [DONE]\n\n",
+      );
+    res.writeHead(200, { "Content-Type": "text/event-stream" });
+    res.flushHeaders();
+  });
+  await new Promise<void>((resolve) =>
+    provider.listen(0, "127.0.0.1", resolve),
+  );
+  const addr = provider.address();
+  assert.ok(addr && typeof addr !== "string");
+  const endpoint = `http://127.0.0.1:${addr.port}/v1`;
+  const env = {
+    STUDIO_DATA_DIR: dir,
+    VOXELUME_API_ENDPOINT: endpoint,
+    VOXELUME_PRIVATE_ENDPOINT: endpoint,
+    VOXELUME_API_KEY: "fixture-only",
+  };
+  const prior = Object.keys(env).map((k) => [k, process.env[k]] as const);
+  t.after(() => {
+    provider.closeAllConnections();
+    provider.close();
+    for (const [k, v] of prior) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+    rmSync(dir, { recursive: true, force: true });
+  });
+  Object.assign(process.env, env);
+  const initial = await GET().json(),
+    pack = initial.packs[0];
+  const controller = new AbortController();
+  const request = (revision: string, stream: boolean) =>
+    generate(
+      new Request("http://localhost/api/generate", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          accept: stream ? "application/x-ndjson" : "application/json",
+        },
+        signal:
+          stream && !controller.signal.aborted ? controller.signal : undefined,
+        body: JSON.stringify({
+          messages: [{ role: "user", content: "seal" }],
+          destination: {
+            packId: pack.id,
+            revision,
+            creatureId: pack.creatures[0].id,
+          },
+        }),
+      }),
+    );
+  const revision = initial.revisions[pack.id];
+  const stream = await request(revision, true);
+  assert.equal(stream.status, 200);
+  controller.abort();
+  await stream.body!.cancel();
+  finish();
+  for (
+    let i = 0;
+    i < 100 && (await GET().json()).revisions[pack.id] === revision;
+    i++
+  )
+    await new Promise((r) => setTimeout(r, 10));
+  const fresh = await GET().json();
+  assert.equal(fresh.packs[0].creatures[0].name, name);
+  assert.equal((await request(revision, false)).status, 409);
+  const race = await request(fresh.revisions[pack.id], true);
+  const normal = await request(fresh.revisions[pack.id], false);
+  const receipt = (await normal.json()).saved;
+  assert.equal(receipt.revision, (await GET().json()).revisions[pack.id]);
+  finish();
+  await race.text();
+  const final = await GET().json();
+  assert.equal(final.packs.length, 2);
+  assert.equal(final.revisions[pack.id], receipt.revision);
+  assert.equal(final.packs[1].creatures[0].name, name);
 });

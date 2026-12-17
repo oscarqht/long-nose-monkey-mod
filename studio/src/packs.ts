@@ -25,3 +25,30 @@ export const changes = z
       .refine((x) => (x.value ? x.value.id === x.id : !!x.revision)),
   )
   .min(1);
+
+// Only the validated pack is recoverable, never prompts or reference images.
+export const pendingGeneration = z.strictObject({
+  value: sharedPack,
+  revision: z.uuid().nullable(),
+  creatureId: z.string(),
+});
+export type PendingGeneration = z.infer<typeof pendingGeneration>;
+
+export function generationState(
+  snapshot: Snapshot,
+  pending: PendingGeneration,
+) {
+  const { value, revision } = pending;
+  const stored = snapshot.packs.find((p) => p.id === value.id);
+  const generated = value.creatures.find((c) => c.id === pending.creatureId);
+  if (
+    generated &&
+    stored?.creatures.some(
+      (c) => JSON.stringify(c) === JSON.stringify(generated),
+    )
+  )
+    return "saved";
+  return (snapshot.revisions[value.id] ?? null) === revision
+    ? "retry"
+    : "conflict";
+}

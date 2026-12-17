@@ -1,9 +1,72 @@
+import { randomUUID } from "node:crypto";
+import { z } from "zod";
+import { access } from "../../../src/pack-store";
+import { sharedPack, type Snapshot } from "../../../src/packs";
+import { parseReply, sample } from "../../../src/model";
 import { providerTimeout, readPlan } from "../../../src/plan-stream";
 import { lookup } from "node:dns/promises";
 import http from "node:http";
 import https from "node:https";
 import ipaddr from "ipaddr.js";
 import { completionURL } from "../../../src/endpoint";
+
+const destination = z.strictObject({
+  packId: z.uuid(),
+  revision: z.uuid(),
+  creatureId: z.string().regex(/^[a-z][a-z0-9_]{0,30}$/),
+});
+
+// Read before contacting the provider; never hold a database lock during generation.
+async function prepareSave(input: unknown) {
+  const { packId, revision, creatureId } = destination.parse(input);
+  const response = access();
+  if (!response.ok)
+    return error(503, "Pack storage unavailable. Generation not started.");
+  const snapshot: Snapshot = await response.json();
+  const pack = snapshot.packs.find((p) => p.id === packId);
+  const selected = pack?.creatures.find((c) => c.id === creatureId);
+  if (
+    !pack ||
+    snapshot.revisions[packId] !== revision ||
+    (pack.creatures.length && !selected)
+  )
+    return error(409, "Pack changed. Reload before generating.");
+
+  return async (content: string) => {
+    let generated;
+    try {
+      generated = {
+        ...parseReply(content, selected ?? sample(1)).creature,
+        id: creatureId,
+      };
+    } catch {
+      // Let the existing validation/correction flow request a corrected reply.
+      return { content };
+    }
+    let value = sharedPack.parse({
+      ...pack,
+      creatures: selected
+        ? pack.creatures.map((c) => (c.id === creatureId ? generated : c))
+        : [generated],
+    });
+    let write = access([{ id: packId, revision, value }]);
+    if (write.status === 409) {
+      // Another editor won the revision race. Keep their changes and our result.
+      value = {
+        id: randomUUID(),
+        name: pack.name.slice(0, 52) + " (recovered)",
+        creatures: [generated],
+      };
+      write = access([{ id: value.id, revision: null, value }]);
+    }
+    if (!write.ok) return { content }; // Browser retains a retryable draft.
+    const { revisions }: Snapshot = await write.json();
+    return {
+      content,
+      saved: { value, revision: revisions[value.id], creatureId },
+    };
+  };
+}
 
 export const runtime = "nodejs";
 const headers = { "Cache-Control": "no-store" };
@@ -68,7 +131,10 @@ export async function POST(request: Request) {
   const endpoint = process.env.VOXELUME_API_ENDPOINT?.trim();
   const key = process.env.VOXELUME_API_KEY?.trim();
   if (!endpoint || !key || /[\r\n]/.test(key))
-    return error(503, "Set VOXELUME_API_ENDPOINT and VOXELUME_API_KEY on the server.");
+    return error(
+      503,
+      "Set VOXELUME_API_ENDPOINT and VOXELUME_API_KEY on the server.",
+    );
   let url: URL;
   try {
     url = new URL(completionURL(endpoint));
@@ -78,6 +144,8 @@ export async function POST(request: Request) {
 
   let override = "";
   let messages: unknown[];
+  let save:
+    Exclude<Awaited<ReturnType<typeof prepareSave>>, Response> | undefined;
   try {
     const input = await readJSON(request.body, 24 * 1024 * 1024);
     if (!Array.isArray(input?.messages) || !input.messages.length)
@@ -99,6 +167,11 @@ export async function POST(request: Request) {
           );
     if (last?.role !== "user" || !hasInput)
       return error(400, "Provide text or a reference image.");
+    if (input.destination !== undefined) {
+      const prepared = await prepareSave(input.destination);
+      if (prepared instanceof Response) return prepared;
+      save = prepared;
+    }
     messages = input.messages;
     if (
       typeof input.model === "string" &&
@@ -112,7 +185,7 @@ export async function POST(request: Request) {
   }
 
   const timeout = AbortSignal.timeout(providerTimeout);
-  const signal = AbortSignal.any([request.signal, timeout]);
+  const signal = save ? timeout : AbortSignal.any([request.signal, timeout]);
   try {
     const host = url.hostname.replace(/^\[|\]$/g, "");
     const address = await lookup(host);
@@ -219,7 +292,7 @@ export async function POST(request: Request) {
             const content = await readPlan(upstream, (progress) =>
               emit({ progress }),
             );
-            emit({ content });
+            emit(save ? await save(content) : { content });
           } catch {
             emit({
               error: timeout.aborted
@@ -232,7 +305,7 @@ export async function POST(request: Request) {
         },
         cancel() {
           cancelled = true;
-          upstream.destroy();
+          if (!save) upstream.destroy();
         },
       });
       return new Response(body, {
@@ -248,7 +321,7 @@ export async function POST(request: Request) {
       ?.message?.content;
     if (typeof content !== "string")
       return error(502, "Expected a Chat Completions response.");
-    return Response.json({ content }, { headers });
+    return Response.json(save ? await save(content) : { content }, { headers });
   } catch (e) {
     if (timeout.aborted)
       return error(504, "Provider timed out. Try a simpler creature.");
