@@ -16,6 +16,8 @@ async function run() {
     url = "http://127.0.0.1:34982",
     endpoint = "http://127.0.0.1:34983/v1";
   const fixture = createServer(async (req, res) => {
+    assert.equal(req.url, "/v1/chat/completions");
+    assert.ok(req.headers.authorization === "Bearer fixture-only");
     let raw = "";
     for await (const chunk of req) raw += chunk;
     const { model, messages, stream } = JSON.parse(raw);
@@ -110,7 +112,12 @@ async function run() {
     process.execPath,
     ["node_modules/next/dist/bin/next", "start", "-H", host, "-p", "34982"],
     {
-      env: { ...process.env, VOXELUME_PRIVATE_ENDPOINT: endpoint },
+      env: {
+        ...process.env,
+        VOXELUME_PRIVATE_ENDPOINT: endpoint,
+        VOXELUME_API_ENDPOINT: endpoint,
+        VOXELUME_API_KEY: "fixture-only",
+      },
       stdio: "inherit",
     },
   );
@@ -148,10 +155,9 @@ async function run() {
     await page.waitForSelector("canvas");
     await shot("dark");
     await title("Provider settings");
-    await page.locator("select").last().selectOption("Custom");
-    await page.getByLabel("Endpoint").fill(endpoint);
+    assert.equal(await page.getByLabel("API key").count(), 0);
+    assert.equal(await page.getByLabel("Endpoint").count(), 0);
     await shot("settings");
-    await page.getByLabel("API key").fill("fixture-only");
     await click("Done");
     await page.locator("input[type=file]").setInputFiles({
       name: "palette.png",

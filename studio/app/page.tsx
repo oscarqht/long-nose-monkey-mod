@@ -34,11 +34,6 @@ import {
 } from "../src/model";
 import { lines, providerTimeout } from "../src/plan-stream";
 import View from "./view";
-const providers = {
-  Alpha: "https://ai.alpha.insea.io/openai/v1",
-  OpenAI: "https://api.openai.com/v1",
-  Custom: "",
-};
 type Turn = { role: "user" | "assistant"; text: string; images?: string[] };
 const targets = {
   Fabric:
@@ -63,9 +58,6 @@ export default function Studio() {
     [idx, select] = useState(0),
     [dark, theme] = useState(true),
     [dialog, show] = useState(""),
-    [provider, choose] = useState<keyof typeof providers>("Alpha"),
-    [key, secret] = useState(""),
-    [endpoint, url] = useState(providers.Alpha),
     [model, configure] = useState(""),
     [hist, record] = useState<Record<string, Turn[]>>({}),
     [draft, type] = useState(""),
@@ -140,10 +132,6 @@ export default function Studio() {
   }
   async function send() {
     if (busy || (!draft.trim() && !images.length)) return;
-    if (!key) {
-      show("Provider settings");
-      return;
-    }
     const turns: Turn[] = [...chat, { role: "user", text: draft, images }],
       messages = [
         {
@@ -164,7 +152,7 @@ export default function Studio() {
         })),
       ];
     fail("");
-    status("Connecting to " + provider);
+    status("Connecting to provider");
     time(0);
     const start = Date.now();
     let last = start;
@@ -179,7 +167,7 @@ export default function Studio() {
           "Content-Type": "application/json",
           Accept: "application/x-ndjson",
         },
-        body: JSON.stringify({ key, endpoint, model, messages }),
+        body: JSON.stringify({ model, messages }),
         signal: AbortSignal.timeout(providerTimeout + 5000),
       });
       let text = "";
@@ -297,7 +285,7 @@ export default function Studio() {
           onClick={() => show("Provider settings")}
         >
           <Settings2 />
-          {provider}
+          Model
         </button>
         <button className="primary" onClick={() => show("Export pack")}>
           <Download />
@@ -453,7 +441,7 @@ export default function Studio() {
                 {images.length} images ×
               </button>
             ) : (
-              <small>{provider}</small>
+              <small>{model || "Default model"}</small>
             )}
             <i />
             <button
@@ -742,34 +730,7 @@ export default function Studio() {
             </h3>
             {dialog === "Provider settings" ? (
               <>
-                <label>
-                  Provider
-                  <select
-                    value={provider}
-                    onChange={(e) => {
-                      const v = e.target.value as keyof typeof providers;
-                      choose(v);
-                      url(providers[v]);
-                      secret("");
-                      configure("");
-                    }}
-                  >
-                    {Object.keys(providers).map((x) => (
-                      <option key={x}>{x}</option>
-                    ))}
-                  </select>
-                </label>
-                <label>
-                  Endpoint
-                  <input
-                    readOnly={provider !== "Custom"}
-                    value={endpoint}
-                    onChange={(e) => {
-                      url(e.target.value);
-                      secret("");
-                    }}
-                  />
-                </label>
+                <p>The server supplies the API endpoint and key.</p>
                 <label>
                   Model override
                   <input
@@ -778,18 +739,6 @@ export default function Studio() {
                     onChange={(e) => configure(e.target.value)}
                   />
                 </label>
-                <label>
-                  API key
-                  <input
-                    type="password"
-                    autoComplete="off"
-                    value={key}
-                    onChange={(e) => secret(e.target.value)}
-                  />
-                </label>
-                <p>
-                  Key stays in memory for this tab. Only use trusted endpoints.
-                </p>
                 <button className="primary" onClick={() => show("")}>
                   Done
                 </button>

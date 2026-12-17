@@ -12,7 +12,7 @@ Open the local address Next prints. For production use `npm run build` then `npm
 
 ## Create a pack
 
-Start with Mosswing, Ember Fox and Frostfin. Select a creature or use **+** for a new starter. Chat replaces only the selected entry. Try “Turn this into a purple forest glider with a forked tail” then “Give it 32 health and make it tameable with apples.” Shift+Enter inserts a newline. New chat clears that creature’s messages, not the model. Duplicate before experimenting; removing an entry is immediate. The latest pack is saved in this browser, not synced between devices. Reload clears chats, references and API keys. Export before clearing site data.
+Start with Mosswing, Ember Fox and Frostfin. Select a creature or use **+** for a new starter. Chat replaces only the selected entry. Try “Turn this into a purple forest glider with a forked tail” then “Give it 32 health and make it tameable with apples.” Shift+Enter inserts a newline. New chat clears that creature’s messages, not the model. Duplicate before experimenting; removing an entry is immediate. The latest pack is saved in this browser, not synced between devices. Reload clears chats and references. Export before clearing site data.
 
 **Basics** shows the stable spawn ID. Rename changes the display name, not this ID. Change numeric fields and press Tab or click away to apply. Width and height describe collision, not visual size. **Parts** edits a cuboid’s size, center, palette slot and motion. Positions are absolute pixel centers (16 pixels/block, +Y up, +Z forward); animation inherits the parent transform. Ask chat to add or reparent parts. **Behavior** selects food, temperament, natural spawning and a single drop. `manual` disables natural spawning and `none` disables the corresponding item action. Drag to orbit, right-drag to pan, scroll to zoom and use the focus icon to reset. The playback bar includes baby scale when breeding is enabled and Fly when wing parts exist.
 
@@ -32,9 +32,16 @@ Each state accepts one named clip with 1–12 part tracks. A single rotation hol
 
 ## Provider settings
 
-Click **Alpha** in the header. Select Alpha, OpenAI or Custom, enter a trusted Chat Completions base or full URL for Custom, then supply a key. Changing endpoints clears the key. Requests use same-origin `POST /api/generate` with `endpoint`, `key`, optional `model` and `messages`. The route adapts Voxelume’s provider transport and streaming parser. It forwards credentials per request; no key is stored on the server, saved in browser storage or included in the pack. Earlier messages and references for the selected creature are resent to the chosen provider; start a new chat before switching if necessary.
+Set both variables in the server environment or in `studio/.env.local` (ignored by Git), then restart the studio:
 
-- Alpha defaults to `https://ai.alpha.insea.io/openai/v1`, OpenAI to `https://api.openai.com/v1`. Use a model supporting high reasoning and, for references, image input. A blank override uses the Voxelume defaults and retries the provider-qualified model ID once for Alpha or Custom on a model/ambiguous 404. Set `VOXELUME_ALPHA_MODEL`, `VOXELUME_OPENAI_MODEL` or `VOXELUME_CUSTOM_MODEL` to pin a model; an explicit UI override wins. Private providers require the exact `VOXELUME_PRIVATE_ENDPOINT` on the server (except the default Alpha endpoint). HTTP is limited to loopback.
+```dotenv
+VOXELUME_API_ENDPOINT=https://ai.alpha.insea.io/openai/v1
+VOXELUME_API_KEY=replace-with-your-key
+```
+
+Use a trusted Chat Completions base or full URL. The browser sends only `messages` and an optional `model` to `POST /api/generate`. Click **Model** to override the model. Anyone with access to the studio can use the server’s quota, so restrict access. Each request includes prior messages and references for the selected creature.
+
+- Use a model supporting high reasoning and, for references, image input. A blank override uses the Voxelume defaults and retries the provider-qualified model ID once for Alpha or Custom on a model/ambiguous 404. Set `VOXELUME_ALPHA_MODEL`, `VOXELUME_OPENAI_MODEL` or `VOXELUME_CUSTOM_MODEL` to pin a model; an explicit UI override wins. Private providers require the exact `VOXELUME_PRIVATE_ENDPOINT` on the server (except the default Alpha endpoint). HTTP is limited to loopback.
 - Up to 10 PNG/JPEG/WebP references per chat, 8 MiB each, 24 MiB total JSON request including base64 overhead. Resize images or start a new chat if needed. Streaming requests accept NDJSON progress; a provider explicitly rejecting streaming gets a non-stream retry. There is a 240-second provider deadline. Failed or invalid output leaves the last valid model in place. Edit the prompt or settings and send again.
 - [Schema](src/model.ts): v1, 1–16 unique species, 1–48 ordered cuboids each, six palette slots. AI replies are JSON with `message` and a complete `creature`; the app validates before committing and preserves the selected ID. Textures use deterministic pixel variation, not arbitrary painted skins. No scripts are loaded from a definition.
 
