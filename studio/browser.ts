@@ -47,8 +47,9 @@ async function run() {
         .filter((p) => p.motion === "wing")
         .forEach((p) => (p.size[0] = 16));
     }
+    // Fail both the initial reply and its automatic correction to test manual retry.
     const content =
-      calls === 4
+      calls === 4 || calls === 5
         ? "invalid"
         : calls === 3
           ? JSON.stringify({
@@ -151,8 +152,25 @@ async function run() {
         await pause(480);
         await title("Send");
       };
+    const checkTheme = async (scheme: "light" | "dark") => {
+      assert.equal(await page.getByTitle("Theme", { exact: true }).count(), 0);
+      assert.equal(
+        await page
+          .locator("main")
+          .evaluate((el) => getComputedStyle(el).backgroundColor),
+        scheme === "dark" ? "rgb(21, 26, 32)" : "rgb(255, 255, 255)",
+      );
+    };
+    await page.emulateMedia({ colorScheme: "light" });
     await page.goto(url);
     await page.waitForSelector("canvas");
+    await checkTheme("light");
+    await shot("light");
+    await page.emulateMedia({ colorScheme: "dark" });
+    await checkTheme("dark");
+    await page.reload();
+    await page.waitForSelector("canvas");
+    await checkTheme("dark");
     await shot("dark");
     await title("Provider settings");
     assert.equal(await page.getByLabel("API key").count(), 0);
@@ -241,8 +259,12 @@ async function run() {
     await shot("parts");
     await click("Behavior");
     assert.equal(await page.getByLabel("Taming item").inputValue(), "carrot");
-    await title("Theme");
-    await shot("light");
+    await page.emulateMedia({ colorScheme: "light" });
+    await checkTheme("light");
+    assert.equal(await page.getByLabel("Taming item").inputValue(), "carrot");
+    console.log(
+      "PASS OS themes on load, live changes, retained edits and no theme button",
+    );
     await send("Try another variation");
     await page.locator("article [role=alert]").waitFor();
     await shot("recovery");

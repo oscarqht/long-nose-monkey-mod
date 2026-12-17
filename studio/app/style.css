@@ -31,17 +31,19 @@ main {
     14px "Inter Variable",
     sans-serif;
 }
-.dark {
-  color-scheme: dark;
-  --bg: #151a20;
-  --text: #f2f6fa;
-  --muted: #a2afbc;
-  --line: #2e3741;
-  --soft: #202730;
-  --accent: #80e7bb;
-  --active: #203e39;
-  --sky: #19232d;
-  --glow: #364e53;
+@media (prefers-color-scheme: dark) {
+  main {
+    color-scheme: dark;
+    --bg: #151a20;
+    --text: #f2f6fa;
+    --muted: #a2afbc;
+    --line: #2e3741;
+    --soft: #202730;
+    --accent: #80e7bb;
+    --active: #203e39;
+    --sky: #19232d;
+    --glow: #364e53;
+  }
 }
 header,
 h3,

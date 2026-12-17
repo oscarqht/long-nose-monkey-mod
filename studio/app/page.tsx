@@ -7,8 +7,6 @@ import {
   Plus,
   Copy,
   Trash2,
-  Sun,
-  Moon,
   Settings2,
   Download,
   Sparkles,
@@ -57,7 +55,6 @@ function Face({ colors: v }: { colors: string[] }) {
 export default function Studio() {
   const [list, save] = useState(() => [sample(), sample(1), sample(2)]),
     [idx, select] = useState(0),
-    [dark, theme] = useState(true),
     [dialog, show] = useState(""),
     [model, configure] = useState(""),
     [hist, record] = useState<Record<string, Turn[]>>({}),
@@ -284,7 +281,7 @@ export default function Studio() {
     );
   }
   return (
-    <main className={dark ? "dark" : ""}>
+    <main>
       <header>
         <b className="logo">
           <Boxes />
@@ -292,9 +289,6 @@ export default function Studio() {
         </b>
         <span className="path">/　Woodland Pack</span>
         <div className="grow" />
-        <button title="Theme" onClick={() => theme(!dark)}>
-          {dark ? <Sun /> : <Moon />}
-        </button>
         <button
           title="Provider settings"
           onClick={() => show("Provider settings")}
