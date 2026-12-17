@@ -1,0 +1,11 @@
+Ready: Next production process 53743
+Chromium 159.0.8154.6 Google Chrome 159.0.8154.59
+PASS create empty / export disabled, add, edit, duplicate, move, switch and reload: [ [ 'Woodland Pack', 4 ], [ 'Alpine Friends', 1 ] ]
+Ready: Next production process 54766
+PASS restart: all packs, creatures, IDs and revisions exactly match
+PASS Google Chrome and fresh Chromium both read Copper Fox in Alpine Friends
+PASS Chromium stale edit rejected HTTP 409; Google Chrome Silver Fox preserved
+PASS opt-in import only, original retained
+PASS rename, remove last, generate first (fixture), downloaded Paper ZIP only includes Island Fox
+PASS cancelled then confirmed deletion
+PASS visible storage failure and retry

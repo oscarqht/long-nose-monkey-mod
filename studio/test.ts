@@ -1,3 +1,6 @@
+import { GET, POST } from "./app/api/packs/route";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
@@ -389,4 +392,82 @@ test("resize patches preserve the rig and propagate to every export", () => {
   assert.equal(resize({ factor: 2 }, resize({ factor: 3 })).scale, 6);
   assert.throws(() => resize({ factor: 129 }));
   assert.throws(() => resize({ height: 0 }));
+});
+
+test("shared packs: empty lifecycle, validation, atomic conflict rollback and isolated export", async (t) => {
+  const dir = mkdtempSync(tmpdir() + "/studio-test-"),
+    old = process.env.STUDIO_DATA_DIR;
+  process.env.STUDIO_DATA_DIR = dir;
+  t.after(() => {
+    if (old === undefined) delete process.env.STUDIO_DATA_DIR;
+    else process.env.STUDIO_DATA_DIR = old;
+    rmSync(dir, { recursive: true, force: true });
+  });
+  const read = () => GET().json();
+  const write = (...changes: unknown[]) =>
+    POST(
+      new Request("http://localhost/api/packs", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(changes),
+      }),
+    );
+  const {
+      packs: [source],
+      revisions,
+    } = await read(),
+    id = crypto.randomUUID(),
+    empty = { id, name: "Ocean", creatures: [] };
+  assert.equal((await write({ id, revision: null, value: empty })).status, 200);
+  const revision = (await read()).revisions[id];
+  assert.throws(() => bundle("Paper", []));
+  for (const creatures of [
+    [sample(), sample()],
+    Array(17).fill(sample()),
+    [{ ...sample(), images: ["private"] }],
+  ])
+    assert.equal(
+      (await write({ id, revision, value: { ...empty, creatures } })).status,
+      400,
+    );
+  const moved = {
+      id,
+      revision,
+      value: { ...empty, name: "Reef", creatures: [source.creatures[0]] },
+    },
+    remove = {
+      id: source.id,
+      revision: revisions[source.id],
+      value: { ...source, creatures: source.creatures.slice(1) },
+    };
+  assert.equal((await write(remove, moved)).status, 200);
+  const saved = await read();
+  assert.equal(
+    (
+      await write(
+        { ...remove, revision: saved.revisions[source.id], value: null },
+        moved,
+      )
+    ).status,
+    409,
+  );
+  assert.deepEqual(await read(), saved);
+  const data = unzipSync(bundle("Paper", saved.packs[1].creatures));
+  assert.deepEqual(
+    JSON.parse(strFromU8(data["creatures.json"])).creatures,
+    moved.value.creatures,
+  );
+  assert.equal(
+    (
+      await write(
+        ...saved.packs.map(({ id }: { id: string }) => ({
+          id,
+          revision: saved.revisions[id],
+          value: null,
+        })),
+      )
+    ).status,
+    200,
+  );
+  assert.deepEqual((await read()).packs, []);
 });

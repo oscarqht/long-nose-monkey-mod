@@ -1,0 +1,26 @@
+
+> test
+> tsx --test test.ts
+
+✔ reject duplicate IDs, broken hierarchy, executable fields and invalid bounds (7.136708ms)
+✔ correct an out-of-bounds tall creature without relaxing validation (3.124459ms)
+✔ failed correction preserves the last creature and never retries transport errors (1.111125ms)
+✔ split UTF8 and incomplete stream (0.970083ms)
+✔ Bedrock multi-creature roundtrip (120.989458ms)
+✔ Fabric multi-creature roundtrip (74.090667ms)
+✔ Paper multi-creature roundtrip (99.320917ms)
+✔ pose patches preserve non-animation data and reject invalid tracks (2.919959ms)
+✔ state driven Bedrock and Geyser clips and Paper rigid child groups (107.516041ms)
+✔ Bedrock manifests use distinct v4 IDs without crypto.randomUUID (17.959125ms)
+✔ Fabric JAR contains the mod entrypoints, embedded pack and named spawn eggs (70.757291ms)
+✔ separate ear and paw surfaces without moving pivots or touching neighbors (0.558167ms)
+✔ resize patches preserve the rig and propagate to every export (182.947583ms)
+✔ shared packs: empty lifecycle, validation, atomic conflict rollback and isolated export (64.626916ms)
+ℹ tests 14
+ℹ suites 0
+ℹ pass 14
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1071.898209
