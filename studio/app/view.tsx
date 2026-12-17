@@ -148,8 +148,12 @@ export default function View({ c }: { c: Creature }) {
     controls.minDistance = 0.2;
     controls.maxDistance = Math.max(540, span.length() * 12);
     camera.far = controls.maxDistance * 2;
-    camera.near = Math.max(0.01, span.length() / 1500);
-    camera.updateProjectionMatrix();
+    // A fixed close-up near plane loses the 1/64-unit surface gaps at
+    // normal viewing distances. Scale depth precision with orbit zoom.
+    controls.addEventListener("change", () => {
+      camera.near = Math.max(0.01, controls.getDistance() / 20);
+      camera.updateProjectionMatrix();
+    });
     reset.current = () => {
       controls.target.copy(center);
       camera.position
