@@ -55,6 +55,7 @@ final class PaperDriver extends CreatureDriver<LivingEntity> {
     }
     protected String heldItem(LivingEntity e) { return e instanceof Player p ? p.getInventory().getItemInMainHand().getType().getKey().getKey() : ""; }
     protected Collection<LivingEntity> nearby(Vector3d at, double r) { return self.getWorld().getNearbyLivingEntities(loc(at), r); }
+    @Override protected boolean inWater() { return proxy.isInWater(); }
     protected void go(Vector3d to, double speed) { proxy.getPathfinder().moveTo(loc(to), speed); }
     protected void stop() { proxy.getPathfinder().stopPathfinding(); }
     protected void target(LivingEntity e) {

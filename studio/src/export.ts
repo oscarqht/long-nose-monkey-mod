@@ -1,4 +1,6 @@
-import { hopArc, reaction } from "./engine";
+import { bedrockCombat } from "./bedrock-combat";
+import { bedrockMotion } from "./bedrock-motion";
+import { loopTrigger, reaction } from "./engine";
 import { rig } from "./rig";
 import { uuidV4 } from "./uuid";
 import { strToU8, strFromU8, unzipSync, zipSync } from "fflate";
@@ -77,12 +79,45 @@ function bedrock(
         ? `(${movement} == 0 || ${movement} == 4)`
         : `${movement} == 0`;
   }
+  const profile = c.engine?.movement;
+  const mode = profile?.type;
+  const flight = mode === "fly" || mode === "hover";
+  const aquatic = mode === "swim" || mode === "amphibious";
+  const underwater =
+    mode === "swim" || (aquatic && ["river", "ocean"].includes(c.habitat));
+  const spatial = { fly: flight, swim: aquatic, climb: mode === "climb" };
+  const combatFlight = profile && "combatOnly" in profile && profile.combatOnly;
+  for (const [name, id, query] of [
+    ["fly", 5, combatFlight ? property("flying") : airborne],
+    ["swim", 6, "query.is_in_water"],
+    ["climb", 7, "query.is_wall_climbing"],
+  ] as const) {
+    const test = geyser
+      ? `${movement} == ${id}`
+      : spatial[name]
+        ? `${standing} && ${query}`
+        : "0";
+    conditions[name] = test;
+    if (!geyser && !spatial[name]) continue;
+    // Geyser IDs are exclusive already. Native Molang queries overlap (a
+    // climbing mob is also airborne), so mask normal locomotion first.
+    if (!geyser) {
+      for (const other of ["idle", "walk", "run", "airborne"])
+        conditions[other] = `(${conditions[other]}) && !(${test})`;
+    }
+    const loop = loopTrigger(clips, name);
+    if (loop !== name) conditions[loop] = `(${conditions[loop]}) || (${test})`;
+  }
   const { pivots, legs, drop } = rig(parts);
   const stride = `math.sin(query.life_time * ${((7 * 180) / Math.PI) * c.tempo})`;
   const wave = `${stride} * ${c.swing}`;
   const moving = geyser
-    ? `(${movement} == 1 || ${movement} == 2)`
-    : "query.modified_move_speed > 0.02";
+    ? `(${movement} == 1 || ${movement} == 2 || ${movement} == 6 || ${movement} == 7)`
+    : flight
+      ? `(query.modified_move_speed > 0.02 && !(${conditions.fly}))`
+      : aquatic || mode === "climb"
+        ? `(query.modified_move_speed > 0.02 || (${conditions.swim}) || (${conditions.climb}))`
+        : "query.modified_move_speed > 0.02";
   const fast = geyser
     ? `(${movement} == 2)`
     : "math.clamp((query.modified_move_speed - 0.5) * 2, 0, 1)";
@@ -105,7 +140,9 @@ function bedrock(
             : p.motion === "tail"
               ? wave
               : 0,
-          p.motion === "wing" ? `${wave} * ${Math.sign(p.at[0])} * 0.25` : 0,
+          p.motion === "wing"
+            ? `${wave} * ${Math.sign(p.at[0])} * ((${conditions.fly}) ? 1 : 0.25)`
+            : 0,
         ],
       },
     ]),
@@ -388,36 +425,50 @@ function bedrock(
       tame_items: ["minecraft:" + tame],
       tame_event: { event: "studio:tamed", target: "self" },
     };
-  if (temperament === "Hostile")
+  const traits = c.engine?.personality;
+  const aggression =
+    traits?.aggression ?? (temperament === "Hostile" ? 0.75 : 0);
+  if (temperament !== "Passive" && aggression > 0)
     wild["minecraft:behavior.nearest_attackable_target"] = {
       priority: 2,
       entity_types: [
         {
           filters: { test: "is_family", subject: "other", value: "player" },
-          max_dist: 16,
+          max_dist: 16 * aggression,
         },
       ],
     };
   const engine = c.engine;
-  const arc = hopArc(engine?.movement);
+  const { base, switchModes } = bedrockMotion(c);
+  const lure = engine?.rules?.find(
+    (r) =>
+      r.when === "player_holds" &&
+      r.action === "approach" &&
+      r.tamed === undefined &&
+      !r.cooldown &&
+      !r.duration,
+  );
   const components: Record<string, unknown> = {
     "minecraft:type_family": { family: [id, "mob"] },
     "minecraft:health": { value: c.health, max: c.health },
     "minecraft:collision_box": collision(c),
     "minecraft:movement": { value: c.speed },
-    "minecraft:jump.static": arc ? { jump_power: arc.power } : {},
-    "minecraft:navigation.walk": { can_path_over_water: true },
-    "minecraft:physics": {},
-    "minecraft:behavior.float": { priority: 0 },
-    "minecraft:behavior.look_at_player": { priority: 7 },
+    ...base,
+    "minecraft:behavior.look_at_player": {
+      priority: 7,
+      ...(traits?.curiosity ? { look_distance: 12 * traits.curiosity } : {}),
+    },
+    ...(lure
+      ? {
+          "minecraft:behavior.tempt": {
+            priority: 5,
+            items: [`minecraft:${lure.item}`],
+            within_radius: lure.distance ?? 10,
+          },
+        }
+      : {}),
     "minecraft:loot": { table: loot },
   };
-  if (engine?.movement && arc) {
-    const delay = arc.landingDelay;
-    components["minecraft:movement.jump"] = {
-      jump_delay: { min: delay, max: delay },
-    };
-  } else components["minecraft:movement.basic"] = {};
   const noFall = engine?.physics?.fallDamage === false;
   if (noFall || signals.includes("hurt"))
     components["minecraft:damage_sensor"] = {
@@ -446,25 +497,65 @@ function bedrock(
           : []),
       ],
     };
-  if (engine?.behavior?.wander !== false)
-    components["minecraft:behavior.random_stroll"] = { priority: 6 };
   if (temperament !== "Passive")
-    Object.assign(components, {
-      "minecraft:attack": { damage: engine?.combat?.damage ?? 3 },
-      "minecraft:behavior.melee_attack": {
-        priority: 4,
-        ...(signals.includes("attack")
-          ? { on_attack: { event: "studio:attack", target: "self" } }
-          : {}),
-      },
-      "minecraft:behavior.hurt_by_target": { priority: 1 },
-    });
+    components["minecraft:behavior.hurt_by_target"] = { priority: 1 };
+  const attacks = (phase: number, damage: number) =>
+    bedrockCombat(c, phase, damage, signals.includes("attack"), b, r);
+  const phasedAttacks = engine?.phases?.length && engine.attacks?.length;
+  if (!phasedAttacks && !geyser)
+    Object.assign(components, attacks(0, engine?.combat?.damage ?? 3));
   // Evaluate disjoint health bands on the server, including healing, reload
   // and damage that skips several thresholds. Never replace wild/tame/age groups.
   const phases = engine?.phases ?? [];
   const groups: Record<string, unknown> = {};
+  const controllers: Record<string, string> = {};
+  if (switchModes) {
+    const key = `controller.animation.studio.${id}.flight`;
+    controllers.flight = key;
+    properties["studio:flying"] = {
+      type: "bool",
+      default: false,
+      client_sync: true,
+    };
+    for (const name of ["air", "ground"] as const) {
+      const other = name === "air" ? "ground" : "air";
+      groups[`studio:${name}`] = switchModes[name];
+      nativeEvents[`studio:${name}`] = {
+        remove: { component_groups: [`studio:${other}`] },
+        add: { component_groups: [`studio:${name}`] },
+        set_property: { "studio:flying": name === "air" },
+      };
+    }
+    b[`animation_controllers/${id}.flight.json`] = json({
+      format_version: "1.10.0",
+      animation_controllers: {
+        [key]: {
+          initial_state: "default",
+          states: {
+            default: {
+              transitions: [
+                { air: "query.has_target && !query.is_sitting" },
+                { ground: "1" },
+              ],
+            },
+            ground: {
+              on_entry: ["@s studio:ground"],
+              transitions: [{ air: "query.has_target && !query.is_sitting" }],
+            },
+            air: {
+              on_entry: ["@s studio:air"],
+              transitions: [
+                { ground: "!query.has_target || query.is_sitting" },
+              ],
+            },
+          },
+        },
+      },
+    });
+  }
   const phaseController = `controller.animation.studio.${id}.health`;
   if (phases.length) {
+    controllers.health = phaseController;
     const bands = [
       { speed: c.speed, damage: engine!.combat!.damage },
       ...phases,
@@ -482,9 +573,15 @@ function bedrock(
       const name = names[i];
       groups[name] = {
         "minecraft:movement": { value: speed },
-        ...(temperament !== "Passive"
-          ? { "minecraft:attack": { damage } }
+        ...(flight ? { "minecraft:flying_speed": { value: speed } } : {}),
+        ...(aquatic
+          ? { "minecraft:underwater_movement": { value: speed } }
           : {}),
+        ...(phasedAttacks && !geyser
+          ? attacks(i, damage)
+          : temperament !== "Passive"
+            ? { "minecraft:attack": { damage } }
+            : {}),
       };
       nativeEvents[name] = {
         remove: { component_groups: names.filter((n) => n !== name) },
@@ -510,11 +607,11 @@ function bedrock(
         is_spawnable: true,
         is_summonable: true,
         is_experimental: false,
-        ...(signals.length ? { properties } : {}),
-        ...(phases.length
+        ...(Object.keys(properties).length ? { properties } : {}),
+        ...(Object.keys(controllers).length
           ? {
-              animations: { health: phaseController },
-              scripts: { animate: ["health"] },
+              animations: controllers,
+              scripts: { animate: Object.keys(controllers) },
             }
           : {}),
       },
@@ -532,7 +629,7 @@ function bedrock(
               : {
                   priority: 5,
                   speed_multiplier: 1.2,
-                  start_distance: 6,
+                  start_distance: 6 - 4 * (traits?.loyalty ?? 0),
                   stop_distance: 2,
                 },
         },
@@ -570,10 +667,15 @@ function bedrock(
     b[`spawn_rules/${id}.json`] = json({
       format_version: "1.8.0",
       "minecraft:spawn_rules": {
-        description: { identifier, population_control: "animal" },
+        description: {
+          identifier,
+          population_control: underwater ? "water_animal" : "animal",
+        },
         conditions: [
           {
-            "minecraft:spawns_on_surface": {},
+            [underwater
+              ? "minecraft:spawns_underwater"
+              : "minecraft:spawns_on_surface"]: {},
             "minecraft:weight": { default: 6 },
             "minecraft:biome_filter": {
               test: "has_biome_tag",
@@ -630,6 +732,7 @@ export function fabricJar(loader: Uint8Array, creatures: Creature[]) {
     metadata.id !== "longnosemonkey" ||
     !mod["com/longnosemonkey/StudioMob.class"]?.length ||
     !mod["com/longnosemonkey/FabricDriver.class"]?.length ||
+    !mod["com/longnosemonkey/SpatialMotion.class"]?.length ||
     !mod["com/longnosemonkey/CreatureCombat.class"]?.length
   )
     throw Error(

@@ -11,28 +11,50 @@ public record CreatureEngine(Movement movement, Physics physics, Combat combat, 
                              Map<String, Double> personality, List<CreatureBrain.Rule> rules,
                              List<CreatureCombat.Attack> attacks, List<CreatureCombat.Projectile> projectiles) {
     static final CreatureEngine DEFAULT = new CreatureEngine(null, null, null, null, List.of(), List.of(), null, null, null, null);
-    public record Movement(String type, double jumpHeight, double hopInterval, Double distance,
-                           Double preparation, Double recovery, Double airSteering, Boolean avoidObstacles) {
+    public record Movement(String type, Double jumpHeight, Double hopInterval, Double distance,
+                           Double preparation, Double recovery, Double airSteering, Boolean avoidObstacles,
+                           Double altitude, Boolean combatOnly) {
         public Movement {
-            check("hop".equals(type) || "hop_only".equals(type));
-            check(jumpHeight >= .25 && jumpHeight <= 4 && hopInterval >= .2 && hopInterval <= 10);
-            if (distance == null) distance = 2.0;
-            if (preparation == null) preparation = .15;
-            if (recovery == null) recovery = .2;
-            if (airSteering == null) airSteering = 0.0;
-            if (avoidObstacles == null) avoidObstacles = true;
-            check(distance >= .25 && distance <= 6 && preparation >= 0 && preparation <= 3);
-            check(recovery >= 0 && recovery <= 5 && airSteering >= 0 && airSteering <= 1);
+            switch (type) {
+                case "hop", "hop_only" -> {
+                    check(altitude == null && combatOnly == null);
+                    check(jumpHeight != null && jumpHeight >= .25 && jumpHeight <= 4);
+                    check(hopInterval != null && hopInterval >= .2 && hopInterval <= 10);
+                    if (distance == null) distance = 2.0;
+                    if (preparation == null) preparation = .15;
+                    if (recovery == null) recovery = .2;
+                    if (airSteering == null) airSteering = 0.0;
+                    if (avoidObstacles == null) avoidObstacles = true;
+                    check(distance >= .25 && distance <= 6 && preparation >= 0 && preparation <= 3);
+                    check(recovery >= 0 && recovery <= 5 && airSteering >= 0 && airSteering <= 1);
+                }
+                case "fly", "hover", "swim", "amphibious", "climb" -> {
+                    check(jumpHeight == null && hopInterval == null && distance == null && preparation == null
+                        && recovery == null && airSteering == null && avoidObstacles == null);
+                    if (type.equals("fly") || type.equals("hover")) {
+                        if (altitude == null) altitude = type.equals("fly") ? 3.0 : 1.0;
+                        check(altitude >= .5 && altitude <= 12);
+                    } else check(altitude == null && combatOnly == null);
+                }
+                default -> throw new IllegalArgumentException("Invalid movement type");
+            }
         }
         public boolean exclusive() { return type.equals("hop_only"); }
+        public boolean aquatic() { return type.equals("swim") || type.equals("amphibious"); }
     }
     public boolean hopOnly() { return movement != null && movement.exclusive(); }
-    public record Physics(Boolean fallDamage) { }
+    public boolean spatial() { return movement != null && movement.jumpHeight == null; }
+    public boolean aquatic() { return movement != null && movement.aquatic(); }
+    public boolean floats() {
+        return !spatial() || movement.type.equals("climb") || Boolean.TRUE.equals(movement.combatOnly);
+    }
+    public boolean fitCollision() { return physics == null || physics.fitCollision == null ? spatial() : physics.fitCollision; }
+    public record Physics(Boolean fallDamage, Boolean fitCollision, Double stepHeight) { }
     public record Combat(Double damage) { }
     public record Behavior(Boolean followOwner, Boolean wander) { }
     public record Phase(double belowHealth, double speed, Double damage) { }
 
-    public boolean directed() { return !personality.isEmpty() || !rules.isEmpty() || !attacks.isEmpty(); }
+    public boolean directed() { return spatial() || !personality.isEmpty() || !rules.isEmpty() || !attacks.isEmpty(); }
     public CreatureEngine {
         personality = personality == null ? Map.of() : Map.copyOf(personality);
         personality.forEach((k,v) -> check(CreatureBrain.TRAITS.contains(k) && v >= 0 && v <= 1));
@@ -41,7 +63,10 @@ public record CreatureEngine(Movement movement, Physics physics, Combat combat, 
         projectiles = projectiles == null ? List.of() : List.copyOf(projectiles);
         check(rules.size() <= 16 && attacks.size() <= 12 && projectiles.size() <= 8);
         events = events == null ? List.of() : List.copyOf(events);
-        if (physics != null) check(physics.fallDamage != null);
+        if (physics != null) {
+            check(physics.fallDamage != null);
+            if (physics.stepHeight != null) check(physics.stepHeight >= 0 && physics.stepHeight <= 2);
+        }
         if (combat != null) check(combat.damage != null && combat.damage >= 0 && combat.damage <= 100);
         phases = phases == null ? List.of() : List.copyOf(phases);
         check(phases.isEmpty() || (combat != null && phases.size() <= 4));
@@ -78,6 +103,7 @@ public record CreatureEngine(Movement movement, Physics physics, Combat combat, 
     public static final class Controller {
         private final Spec spec;
         public final MovementController motion;
+        public final SpatialMotion spatial;
         public final CreatureEvents events;
         private int sequence;
         private Clip reaction;
@@ -86,7 +112,8 @@ public record CreatureEngine(Movement movement, Physics physics, Combat combat, 
         public Controller(Spec spec) {
             this.spec = spec;
             events = new CreatureEvents(spec.engine().events, this::react);
-            motion = new MovementController(spec.engine().movement, events);
+            spatial = spec.engine().spatial() ? new SpatialMotion(spec.engine().movement) : null;
+            motion = new MovementController(spatial == null ? spec.engine().movement : null, events);
         }
         public void react(String trigger, int tick) {
             if (trigger.equals("takeoff") && reaction != null && reaction.trigger().equals("prepare")) reaction = null;
@@ -102,7 +129,8 @@ public record CreatureEngine(Movement movement, Physics physics, Combat combat, 
         }
         public State state(int tick, boolean sitting, boolean airborne, float speed, double health) {
             boolean active = active(tick);
-            int movement = sitting ? 3 : airborne ? 4 : spec.engine().hopOnly() ? 0 : speed > .65f ? 2 : speed > .04f ? 1 : 0;
+            int movement = sitting ? 3 : spatial != null && spatial.pose() != 0 ? spatial.pose()
+                : airborne ? 4 : spec.engine().hopOnly() ? 0 : speed > .65f ? 2 : speed > .04f ? 1 : 0;
             return new State(active ? spec.animations().indexOf(reaction) + 1 : 0, sequence,
                 active ? tick - started : 0, movement, phaseNumber(health), airborne);
         }
@@ -119,14 +147,28 @@ public record CreatureEngine(Movement movement, Physics physics, Combat combat, 
         }
         public Playback playback(float ticks, boolean sitting, boolean airborne, boolean moving, boolean running) {
             if (spec.engine().hopOnly()) moving = false;
-            if (active(ticks)) return new Playback(reaction, ticks - started);
-            Clip clip = sitting ? spec.clip("sit") : airborne ? spec.clip("airborne") : null;
+            int pose = sitting || spatial == null ? 0 : spatial.pose();
+            if (active(ticks)) return new Playback(reaction, ticks - started, pose);
+            Clip clip = switch (pose) {
+                case SpatialMotion.FLIGHT -> spec.clip("fly");
+                case SpatialMotion.SWIM -> spec.clip("swim");
+                case SpatialMotion.CLIMB -> spec.clip("climb");
+                default -> null;
+            };
+            if (pose != 0) {
+                moving = pose != SpatialMotion.FLIGHT;
+                running = false;
+            }
+            if (clip == null && (pose == 0 || pose == SpatialMotion.FLIGHT))
+                clip = sitting ? spec.clip("sit") : airborne || pose == SpatialMotion.FLIGHT ? spec.clip("airborne") : null;
             if (!sitting && clip == null && moving && running) clip = spec.clip("run");
             if (clip == null) clip = spec.clip(sitting, moving);
-            return new Playback(clip, ticks);
+            return new Playback(clip, ticks, pose);
         }
     }
-    // Wire IDs: action is the one-based clip index, movement = idle/walk/run/sit/airborne.
+    // Wire IDs: action is the one-based clip index, movement = idle/walk/run/sit/airborne/fly/swim/climb.
     public record State(int action, int sequence, int elapsed, int movement, int phase, boolean airborne) { }
-    public record Playback(Clip clip, float ticks) { }
+    public record Playback(Clip clip, float ticks, int pose) {
+        public Playback(Clip clip, float ticks) { this(clip, ticks, 0); }
+    }
 }

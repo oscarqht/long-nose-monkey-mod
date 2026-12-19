@@ -44,7 +44,7 @@ final class StudioGeyser {
                 event.registerIntegerProperty(type, Identifier.of("studio", "action"), 0, 32, 0),
                 event.registerIntegerProperty(type, Identifier.of("studio", "action_sequence"), 0, 65535, 0),
                 event.registerIntegerProperty(type, Identifier.of("studio", "action_ticks"), 0, 2400, 0),
-                event.registerIntegerProperty(type, Identifier.of("studio", "movement_state"), 0, 4, 0),
+                event.registerIntegerProperty(type, Identifier.of("studio", "movement_state"), 0, 7, 0),
                 event.registerIntegerProperty(type, Identifier.of("studio", "health_phase"), 0, 4, 0),
                 event.registerIntegerProperty(type, Identifier.of("studio", "airborne"), 0, 1, 0)));
         }));

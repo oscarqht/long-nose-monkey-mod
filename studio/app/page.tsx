@@ -43,9 +43,9 @@ const targets = {
   Fabric:
     "Minecraft 26.3 + Fabric API. Add the .jar directly to Mods on both sides. Includes Long-Nose Monkey; disable older copies. Restart and search Creative → Spawn Eggs.",
   Paper:
-    "Java resource pack + Geyser pack and plugin. Studio AI with native proxy collision. Custom poses require the updated loader and matching resource packs. Flight is preview only.",
+    "Java resource pack + Geyser pack and plugin. Studio AI with optional fitted collision. Custom poses require the updated loader and matching resource packs.",
   Bedrock:
-    "Standalone add-on. Ground navigation, native breeding, spawn eggs and biome tags. No Java loader required.",
+    "Standalone add-on. Native locomotion, breeding, spawn eggs and biome tags. No Java loader required.",
 };
 function Face({ colors: v }: { colors: string[] }) {
   return (

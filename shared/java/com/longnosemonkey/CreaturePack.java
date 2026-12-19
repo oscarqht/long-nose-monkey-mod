@@ -12,9 +12,14 @@ public record CreaturePack(int version, List<Spec> creatures) {
     public record Spec(String id, String name, List<Part> parts, int health, float speed, float width,
                        float height, float tempo, float swing, String tame, String breed, String drop,
                        String temperament, String habitat, List<Clip> animations, Float scale, CreatureEngine engine) {
+        public boolean spawnsInWater() {
+            return engine.aquatic() && (engine.movement().type().equals("swim") || habitat.equals("river") || habitat.equals("ocean"));
+        }
         public float modelScale() { return scale == null ? 1f : scale; }
         public float worldWidth() { return Math.clamp(width * modelScale(), .05f, 128f); }
         public float worldHeight() { return Math.clamp(height * modelScale(), .05f, 128f); }
+        /** Largest uniformly scaled adult wolf fitting both authored axes, within vanilla limits. */
+        public double proxyScale() { return Math.clamp(Math.min(worldWidth() / .6, worldHeight() / .85), .0625, 16); }
         public Spec {
             if (engine == null) engine = CreatureEngine.DEFAULT;
             if (animations == null) animations = List.of(); // original v1 packs
@@ -113,18 +118,8 @@ public record CreaturePack(int version, List<Spec> creatures) {
             fields(a.getAsJsonObject(), CreatureCombat.Attack.class, "id", "range", "damage", "windup", "cooldown", "recovery");
         if (engine.has("projectiles")) for (var p : engine.getAsJsonArray("projectiles"))
             fields(p.getAsJsonObject(), CreatureCombat.Projectile.class, "id", "trajectory", "speed", "lifetime");
-        if (engine.has("movement")) {
-            var movement = engine.getAsJsonObject("movement");
-            for (var entry : movement.entrySet()) {
-                var value = entry.getValue().getAsJsonPrimitive();
-                check(switch (entry.getKey()) {
-                    case "type" -> value.isString();
-                    case "avoidObstacles" -> value.isBoolean();
-                    case "jumpHeight", "hopInterval", "distance", "preparation", "recovery", "airSteering" -> value.isNumber();
-                    default -> false;
-                });
-            }
-        }
+        if (engine.has("physics")) fields(engine.getAsJsonObject("physics"), CreatureEngine.Physics.class, "fallDamage");
+        if (engine.has("movement")) fields(engine.getAsJsonObject("movement"), CreatureEngine.Movement.class, "type");
         if (!engine.has("events")) return;
         for (var item : engine.getAsJsonArray("events")) {
             var rule = item.getAsJsonObject();
@@ -166,7 +161,7 @@ public record CreaturePack(int version, List<Spec> creatures) {
                 check(foods.contains(s.tame) && foods.contains(s.breed));
                 check(Set.of("none","feather","leather","emerald","bone","string","glowstone_dust").contains(s.drop));
                 check(Set.of("Neutral","Passive","Hostile").contains(s.temperament));
-                check(Set.of("forest","plains","jungle","manual").contains(s.habitat));
+                check(Set.of("forest","plains","jungle","river","ocean","manual").contains(s.habitat));
                 check(!s.parts.isEmpty() && s.parts.size() <= 48);
                 var seen = new HashSet<String>();
                 for (Part p : s.parts) {
@@ -180,12 +175,12 @@ public record CreaturePack(int version, List<Spec> creatures) {
                 Set<String> triggers = new HashSet<>();
                 check(s.animations.size() <= 32);
                 for (Clip clip : s.animations) {
-                    check((Set.of("idle", "walk", "sit", "run", "airborne").contains(clip.trigger)
+                    check((Set.of("idle", "walk", "sit", "run", "airborne", "fly", "swim", "climb").contains(clip.trigger)
                         || CreatureEvents.trigger(clip.trigger)) && triggers.add(clip.trigger));
                     check(!clip.trigger.equals("sit") || !s.tame.equals("none"));
                     check(!clip.name.isBlank() && clip.name.length() <= 32 && clip.seconds >= .4f && clip.seconds <= 12);
                     check(clip.hopHeight >= 0 && clip.hopHeight <= 64);
-                    if (s.engine.movement() != null && Set.of("walk", "run", "airborne").contains(clip.trigger)) check(clip.hopHeight == 0);
+                    if (s.engine.movement() != null && Set.of("walk", "run", "airborne", "fly", "swim", "climb").contains(clip.trigger)) check(clip.hopHeight == 0);
                     check((!clip.tracks.isEmpty() || clip.hopHeight > 0) && clip.tracks.size() <= 12);
                     Set<String> targets = new HashSet<>();
                     for (Track track : clip.tracks) {

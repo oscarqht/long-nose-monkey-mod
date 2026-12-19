@@ -39,6 +39,16 @@ public abstract class CreatureDriver<T> implements CreatureCombat.World<T> {
     protected abstract void target(T entity);
     protected abstract boolean damage(T entity, Attack attack);
     protected abstract boolean clear(Vector3d from, Vector3d to);
+    protected boolean inWater() { return false; }
+    private void route(Vector3d to, double pace) {
+        var spatial = controller.spatial;
+        if (spatial != null) spatial.route(to, pace);
+        if (spatial == null || spatial.nativePath()) go(to, pace);
+    }
+    private void halt() {
+        if (controller.spatial != null) controller.spatial.route(null, 1);
+        stop();
+    }
     private boolean allowed(T t) { return t != null && valid(t) && enemy(t); }
     @Override public boolean impact(Attack a, Contact<T> hit) {
         boolean success = allowed(hit.victim()) && damage(hit.victim(), a);
@@ -90,25 +100,31 @@ public abstract class CreatureDriver<T> implements CreatureCombat.World<T> {
         T focus = next.focus() != null && valid(next.focus()) ? next.focus() : null;
         T victim = next.fighting() && allowed(focus) ? focus : null;
         target(victim);
+        var spatial = controller.spatial;
+        if (spatial != null && spatial.environment(inWater(), victim != null)) {
+            halt();
+            routeAt = tick;
+        }
         double distance = focus == null ? 0 : position(focus).distance(here);
         boolean busy = combat.step(this, tick, hp, victim, distance, victim == null ? "" : kind(victim), victim != null && visible(victim));
-        if (!next.equals(last)) { stop(); routeAt = tick; last = next; }
-        if (resting || controller.events.paused(tick) || busy && victim != null) { stop(); routeAt = tick; return; }
+        if (!next.equals(last)) { halt(); routeAt = tick; last = next; }
+        if (resting || controller.events.paused(tick) || busy && victim != null) { halt(); routeAt = tick; return; }
         if (tick < routeAt) return;
         routeAt = tick + 5;
         switch (next.action()) {
             case "attack", "defend", "follow", "approach" -> {
-                if (focus == null || next.fighting() && victim == null || distance <= (next.fighting() ? 1 : 2)) stop();
-                else go(position(focus), 1.1);
+                if (focus == null || next.fighting() && victim == null || distance <= (next.fighting() ? 1 : 2)) halt();
+                else route(position(focus), 1.1);
             }
             case "flee" -> {
-                if (focus != null && distance > .01) go(new Vector3d(here).add(here.sub(position(focus)).normalize(7)), 1.35);
-                else stop();
+                if (focus != null && distance > .01) route(new Vector3d(here).add(here.sub(position(focus)).normalize(7)), 1.35);
+                else halt();
             }
             case "wander", "play" -> {
                 boolean play = next.action().equals("play");
                 double angle = ThreadLocalRandom.current().nextDouble(Math.PI * 2);
-                go(here.add(6 * Math.cos(angle), 0, 6 * Math.sin(angle)), play ? 1.35 : .8);
+                double dy = spec.engine().aquatic() && inWater() ? ThreadLocalRandom.current().nextDouble(-2, 2) : 0;
+                route(here.add(6 * Math.cos(angle), dy, 6 * Math.sin(angle)), play ? 1.35 : .8);
                 routeAt = tick + (play ? 12 : 60);
             }
             // Changes to idle already stopped the engine route. Do not cancel an external path repeatedly.
