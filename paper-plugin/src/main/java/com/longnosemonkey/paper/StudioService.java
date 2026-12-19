@@ -67,10 +67,12 @@ final class StudioService implements Listener {
         });
     }
     @EventHandler public void natural(CreatureSpawnEvent e) {
-        if (e.getSpawnReason()!=CreatureSpawnEvent.SpawnReason.NATURAL || !(e.getEntity() instanceof Animals)) return;
+        if (e.getSpawnReason()!=CreatureSpawnEvent.SpawnReason.NATURAL || !(e.getEntity() instanceof Animals || e.getEntity() instanceof Fish)) return;
         Location loc = e.getLocation();
         if (Math.random() > .08 || rigs.size() >= 64) return;
-        var choices = specs.values().stream().filter(s -> s.habitat().equals(loc.getBlock().getBiome().getKey().getKey())).toList();
+        var choices = specs.values().stream()
+            .filter(s -> s.spawnsInWater() == (e.getEntity() instanceof Fish))
+            .filter(s -> s.habitat().equals(loc.getBlock().getBiome().getKey().getKey())).toList();
         if (!choices.isEmpty()) Bukkit.getScheduler().runTask(plugin, () -> spawn(loc, choices.get(new Random().nextInt(choices.size())), false));
     }
     @EventHandler public void added(EntityAddToWorldEvent e) {
@@ -148,8 +150,7 @@ final class StudioService implements Listener {
             if (s.engine().hopOnly()) speed = 0;
             var playback = r.controller.update(w, w.isSitting(), speed);
             if (publisher != null) publisher.push(w.getUniqueId(), w.getEntityId(), r.controller.state());
-            var poses = StudioPose.transforms(s, r.joints, playback.clip(), w.getTicksLived(), scale,
-                    w.isSitting(), speed, playback.ticks());
+            var poses = StudioPose.transforms(s, r.joints, w.getTicksLived(), scale, w.isSitting(), speed, playback);
             for (var entry : r.displays.entrySet()) {
                 ItemDisplay display = entry.getValue();
                 display.teleport(loc);
@@ -158,6 +159,11 @@ final class StudioService implements Listener {
             }
 
         }
+    }
+    @EventHandler(ignoreCancelled=true) public void move(io.papermc.paper.event.entity.EntityMoveEvent e) {
+        if (!(e.getEntity() instanceof Wolf w) || !e.hasChangedPosition()) return;
+        Rig r = rigs.get(w.getUniqueId());
+        if (r != null && r.controller.obstructed(w, e.getFrom(), e.getTo())) e.setCancelled(true);
     }
     @EventHandler(ignoreCancelled=true) public void fall(EntityDamageEvent e) {
         if (e.getCause() != EntityDamageEvent.DamageCause.FALL || !(e.getEntity() instanceof Wolf w)) return;
@@ -253,6 +259,7 @@ final class StudioService implements Listener {
         Rig r = rigs.remove(id);
         if (r!=null) {
             r.controller.hold(r.wolf, false);
+            r.wolf.setGravity(true);
             targets.remove(r.hit.getUniqueId());
             r.hit.remove();
             r.displays.values().forEach(ItemDisplay::remove);

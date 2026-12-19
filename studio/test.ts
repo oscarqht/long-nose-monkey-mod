@@ -8,6 +8,7 @@ import {
 import Simulation from "./app/simulation";
 import {
   sampleTrack,
+  loopTrigger,
   hopArc,
   exportWarnings,
   convertVisualHops,
@@ -16,7 +17,7 @@ import { rig, joint } from "./src/rig";
 import { Euler, Vector3 } from "three";
 import { generationState, pendingGeneration } from "./src/packs";
 import { GET, POST } from "./app/api/packs/route";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import test from "node:test";
 import { createElement } from "react";
@@ -290,7 +291,7 @@ test("pose patches preserve non-animation data and reject invalid tracks", () =>
   );
   for (const bad of [
     [clip, clip],
-    [{ ...clip, trigger: "fly" }],
+    [{ ...clip, trigger: "burrow" }],
     [{ ...clip, seconds: 0 }],
     [{ ...clip, tracks: [...clip.tracks, ...clip.tracks] }],
     [{ ...clip, tracks: [{ part: "missing", frames: [[0, 0, 0]] }] }],
@@ -850,9 +851,13 @@ test("timed root motion, holds and physical hop height stay independent of tempo
   );
   assert.equal(sampleTrack(air.tracks[0], 0.49).rotation[0], 0);
   assert.equal(sampleTrack(air.tracks[0], 0.5).rotation[0], 50);
+  const motion = c.engine!.movement!;
+  assert.ok("jumpHeight" in motion);
   for (const jumpHeight of [0.25, 2.5, 4]) {
-    const arc = hopArc({ ...c.engine!.movement!, jumpHeight, hopInterval: 2 })!;
-    const heights = Array.from({ length: 41 }, (_, i) => arc.height(i / 20));
+    const arc = hopArc({ ...motion, jumpHeight, hopInterval: 2 })!;
+    const heights: number[] = Array.from({ length: 41 }, (_, i) =>
+      arc.height(i / 20),
+    );
     assert.ok(Math.abs(Math.max(...heights) - jumpHeight) < 0.00001);
     assert.equal(heights[39], 0);
     assert.equal(heights[40], 0);
@@ -1141,10 +1146,307 @@ test("Geyser keeps one-based clip IDs, interruption states and the server clock"
   assert.doesNotMatch(exportWarnings("Paper", [c]).join(" "), /omit/);
 });
 
+function spatialPack() {
+  return pack.parse(json(readFileSync("../shared/test/spatial.json")))
+    .creatures;
+}
+
+test("spatial modes round-trip through AI edits and never enter hop calculations", () => {
+  const all = spatialPack();
+  for (const [i, c] of all.entries()) {
+    const update = {
+      message: "ok",
+      engine: c.engine,
+      animations: c.animations,
+    };
+    assert.deepEqual(
+      parseReply(JSON.stringify(update), {
+        ...c,
+        engine: undefined,
+        animations: undefined,
+      }).creature,
+      c,
+    );
+    const visual = {
+      name: "Lift",
+      trigger: c.animations![0].trigger,
+      seconds: 1,
+      tracks: [],
+      hopHeight: 1,
+    };
+    assert.throws(
+      () =>
+        parseReply(JSON.stringify({ message: "ok", animations: [visual] }), c),
+      /visual hopHeight/,
+    );
+    assert.equal(hopArc(c.engine?.movement), undefined);
+    assert.equal(hopTest(c, 1), undefined);
+    const ui = renderToStaticMarkup(
+      createElement(EngineFields, { c, edit() {} }),
+    );
+    assert.match(ui, /Fit Paper collision/);
+    assert.match(ui, /Step height/);
+    assert.equal(ui.includes("Fly only in combat"), i < 2);
+    const view = renderToStaticMarkup(createElement(View, { c }));
+    assert.match(view, /Show collision box/);
+    assert.equal(
+      view.split(`>${["Fly", "Fly", "Swim", "Swim", "Climb"][i]}<`).length,
+      2,
+    );
+    assert.equal(
+      loopTrigger(c.animations, ["fly", "fly", "swim", "swim", "climb"][i]),
+      ["fly", "airborne", "swim", "walk", "climb"][i],
+    );
+  }
+  assert.equal(loopTrigger([], "fly"), "idle");
+  assert.equal(loopTrigger([], "climb"), "walk");
+  const reply = (engine: unknown) =>
+    parseReply(JSON.stringify({ message: "ok", engine }), all[0]);
+  for (const movement of [
+    { type: "fly", jumpHeight: 1 },
+    { type: "hover", altitude: 0.49 },
+    { type: "fly", altitude: 13 },
+    { type: "fly", combatOnly: "true" },
+    { type: "climb", combatOnly: false },
+    { type: "amphibious", altitude: 2 },
+    { type: "swim", distance: 2 },
+    { type: "burrow" },
+  ])
+    assert.throws(() => reply({ movement }));
+  for (const physics of [
+    { stepHeight: 1 },
+    { fallDamage: true, stepHeight: 2.1 },
+    { fallDamage: false, fitCollision: 1 },
+  ])
+    assert.throws(() => reply({ physics }));
+  for (const altitude of [0.5, 12])
+    reply({
+      movement: { type: "fly", altitude },
+      physics: { fallDamage: false, fitCollision: false, stepHeight: 0 },
+    });
+});
+
+test("spatial exports keep one active navigator, independent flight/phase groups and synchronized loops", () => {
+  const all = spatialPack(),
+    paper = bundle("Paper", all),
+    addon = bundle("Bedrock", all);
+  const files = unzipSync(paper),
+    geyser = unzipSync(files["studio-geyser.zip"]),
+    packs = unzipSync(addon),
+    bp = unzipSync(packs["Woodland-BP.mcpack"]),
+    rp = unzipSync(packs["Woodland-RP.mcpack"]);
+  assert.deepEqual(json(files["creatures.json"]).creatures, all);
+  const entity = (id: string) =>
+    json(bp[`entities/${id}.json`])["minecraft:entity"];
+  const loops = (pack: typeof rp, id: string) => {
+    const key = json(pack[`entity/${id}.entity.json`])[
+      "minecraft:client_entity"
+    ].description.animations.playback;
+    const states = json(pack[`animation_controllers/${id}.json`])
+      .animation_controllers[key].states;
+    return Object.assign({}, ...states.default.animations);
+  };
+  for (const [id, nav, move, trigger, wire] of [
+    ["glider", "fly", "fly", "fly", 5],
+    ["sentinel", "hover", "hover", "airborne", 5],
+    ["minnow", "generic", "sway", "swim", 6],
+    ["skipper", "generic", "amphibious", "walk", 6],
+    ["gecko", "climb", "basic", "climb", 7],
+  ] as const) {
+    const { components, component_groups } = entity(id);
+    const active = { ...components, ...component_groups["studio:air"] };
+    assert.deepEqual(
+      Object.keys(active).filter((k) => k.startsWith("minecraft:navigation.")),
+      [`minecraft:navigation.${nav}`],
+    );
+    assert.deepEqual(
+      Object.keys(active).filter((k) => k.startsWith("minecraft:movement.")),
+      [`minecraft:movement.${move}`],
+    );
+    const synced = loops(geyser, id);
+    assert.match(
+      synced[trigger],
+      new RegExp(`studio:movement_state'\\) == ${wire}`),
+    );
+    assert.doesNotMatch(
+      JSON.stringify(synced),
+      /query\.(is_in_water|modified_move_speed|is_wall_climbing)/,
+    );
+    if (wire === 6) {
+      assert.equal(
+        active["minecraft:navigation.generic"].can_walk,
+        id === "skipper",
+      );
+      const spawn = json(bp[`spawn_rules/${id}.json`])["minecraft:spawn_rules"];
+      assert.ok(spawn.conditions[0]["minecraft:spawns_underwater"]);
+      assert.equal(
+        spawn.conditions[0]["minecraft:biome_filter"].value,
+        id === "minnow" ? "river" : "ocean",
+      );
+      assert.match(loops(rp, id)[trigger], /query.is_in_water/);
+    }
+  }
+  const guard = entity("sentinel"),
+    groups = guard.component_groups;
+  assert.deepEqual(guard.description.scripts.animate, ["flight", "health"]);
+  assert.ok(groups["studio:ground"]["minecraft:navigation.walk"]);
+  assert.equal(groups["studio:air"]["minecraft:physics"].has_gravity, false);
+  assert.equal(groups["studio:phase_1"]["minecraft:flying_speed"].value, 0.3);
+  assert.deepEqual(guard.events["studio:air"].remove.component_groups, [
+    "studio:ground",
+  ]);
+  assert.deepEqual(guard.events["studio:phase_1"].remove.component_groups, [
+    "studio:phase_0",
+  ]);
+  assert.ok(guard.description.properties["studio:flying"].client_sync);
+  assert.match(loops(rp, "sentinel").airborne, /studio:flying/);
+  assert.match(loops(rp, "gecko").climb, /query.is_wall_climbing/);
+  assert.match(
+    strFromU8(bp["animation_controllers/sentinel.flight.json"]),
+    /query.has_target/,
+  );
+  const fabric = fabricJar(readFileSync("public/Fabric-loader.jar"), all),
+    jar = unzipSync(fabric);
+  assert.deepEqual(json(jar["studio/creatures.json"]).creatures, all);
+  delete jar["com/longnosemonkey/SpatialMotion.class"];
+  assert.throws(() => fabricJar(zipSync(jar), all), /outdated Fabric loader/);
+  if (process.env.SAMPLES) {
+    mkdirSync("../outputs/spatial", { recursive: true });
+    const prefix = "../outputs/spatial/Spatial-";
+    writeFileSync(prefix + "Fabric.jar", fabric);
+    writeFileSync(prefix + "Paper.zip", paper);
+    writeFileSync(prefix + "Bedrock.mcaddon", addon);
+  }
+});
+
 function frostbun() {
   return pack.parse(json(readFileSync("../shared/test/frostbun.json")))
     .creatures[0];
 }
+test("native combat resolves phase priorities, projectile assets, expiry and unsupported-only bands", () => {
+  const c = frostbun();
+  function compile() {
+    const addon = unzipSync(bundle("Bedrock", [c]));
+    const bp = unzipSync(addon["Woodland-BP.mcpack"]),
+      rp = unzipSync(addon["Woodland-RP.mcpack"]);
+    const mob = json(bp["entities/frostbun.json"])["minecraft:entity"];
+    return {
+      bp,
+      rp,
+      mob,
+      groups: [0, 1, 2].map((i) => mob.component_groups[`studio:phase_${i}`]),
+    };
+  }
+  const { bp, rp, mob, groups } = compile();
+  assert.equal(mob.components["minecraft:attack"], undefined);
+  assert.deepEqual(
+    groups.map((g) => g["minecraft:attack"].damage),
+    [4, 9, 4],
+  );
+  assert.deepEqual(
+    groups.map((g) => g["minecraft:behavior.melee_attack"].cooldown_time),
+    [1, 2, 1],
+  );
+  const key = "frostbun.frostball";
+  const shot = json(bp[`entities/${key}.json`])["minecraft:entity"];
+  assert.equal(shot.description.identifier, `studio_shot:${key}`);
+  for (const group of groups) {
+    assert.equal(group["minecraft:shooter"].def, shot.description.identifier);
+    const ranged = group["minecraft:behavior.ranged_attack"];
+    assert.deepEqual(
+      [
+        ranged.attack_radius_min,
+        ranged.attack_radius,
+        ranged.attack_interval_min,
+        ranged.attack_interval_max,
+      ],
+      [2, 16, 1.5, 1.5],
+    );
+    assert.equal(
+      group["minecraft:behavior.melee_attack"].on_attack.event,
+      "studio:attack",
+    );
+  }
+  const projectile = shot.components["minecraft:projectile"],
+    timer = shot.components["minecraft:timer"];
+  assert.deepEqual(
+    [
+      projectile.power,
+      projectile.gravity,
+      projectile.on_hit.impact_damage.damage,
+      timer.time,
+    ],
+    [1, 0, 6, 1.5],
+  );
+  assert.ok(projectile.on_hit.remove_on_hit);
+  const [expiry] =
+    shot.events[timer.time_down_event.event].add.component_groups;
+  assert.ok(shot.component_groups[expiry]["minecraft:instant_despawn"]);
+  const client = json(rp[`entity/${key}.entity.json`])[
+    "minecraft:client_entity"
+  ].description;
+  assert.equal(client.identifier, shot.description.identifier);
+  assert.ok(
+    json(rp["render_controllers/frostbun.json"]).render_controllers[
+      client.render_controllers[0]
+    ],
+  );
+  assert.equal(
+    client.geometry.default,
+    json(rp[`models/entity/${key}.geo.json`])["minecraft:geometry"][0]
+      .description.identifier,
+  );
+  assert.ok(rp[client.textures.default + ".png"].length > 0);
+  const engine = c.engine!,
+    [kick, burst, ice] = engine.attacks!;
+  engine.attacks = [kick, { ...burst, priority: 0 }, ice];
+  assert.equal(compile().groups[1]["minecraft:attack"].damage, kick.damage);
+  engine.attacks = [
+    { ...kick, target: "monster" },
+    { ...ice, phase: 1 },
+  ];
+  engine.projectiles![0].trajectory = "ballistic";
+  engine.projectiles![0].gravity = 16;
+  const limited = compile();
+  assert.equal(
+    json(limited.bp[`entities/${key}.json`])["minecraft:entity"].components[
+      "minecraft:projectile"
+    ].gravity,
+    0.04,
+  );
+  assert.deepEqual(
+    limited.groups.map((g) => !!g["minecraft:shooter"]),
+    [false, true, false],
+  );
+  engine.projectiles![0].trajectory = "homing";
+  const unsupported = compile();
+  assert.equal(unsupported.bp[`entities/${key}.json`], undefined);
+  for (const group of unsupported.groups)
+    assert.doesNotMatch(
+      JSON.stringify(group),
+      /minecraft:(attack|shooter|behavior\.(melee|ranged)_attack)/,
+    );
+  assert.match(exportWarnings("Bedrock", [c]).join(" "), /no supported move/);
+});
+
+test("passive Bedrock creatures acquire no targets and emit no combat goals or shots", () => {
+  const c = frostbun();
+  c.temperament = "Passive";
+  c.engine!.movement = { type: "fly", combatOnly: true };
+  const addon = unzipSync(bundle("Bedrock", [c]));
+  const bp = unzipSync(addon["Woodland-BP.mcpack"]);
+  const rp = unzipSync(addon["Woodland-RP.mcpack"]);
+  const mob = json(bp["entities/frostbun.json"])["minecraft:entity"];
+  for (const group of [mob.components, ...Object.values(mob.component_groups)])
+    assert.doesNotMatch(
+      JSON.stringify(group),
+      /minecraft:(attack|shooter|behavior\.(melee_attack|ranged_attack|nearest_attackable_target|hurt_by_target))/,
+    );
+  assert.equal(bp["entities/frostbun.frostball.json"], undefined);
+  assert.equal(rp["entity/frostbun.frostball.entity.json"], undefined);
+  assert.match(exportWarnings("Bedrock", [c]).join(" "), /stays grounded/);
+});
+
 test("movesets survive AI replies and Java export; invalid references fail closed", () => {
   const c = frostbun(),
     e = c.engine!,

@@ -120,6 +120,62 @@ public class LongNoseMonkeyClientGameTest implements FabricClientGameTest {
 		}
 	}
 
+	// Exercise the spatial fixture on the server, independently of client animation.
+	private void checkSpatial(ClientGameTestContext context, TestServerContext server, EntityType<StudioMob> type, BlockPos origin) {
+		var spec = StudioMob.TYPES.get(type);
+		var engine = spec.engine();
+		var floor = origin.offset(20, 0, 0);
+		var start = Vec3.atBottomCenterOf(floor.below(engine.aquatic() ? 2 : 0));
+		boolean climb = engine.movement().type().equals("climb");
+		var mob = server.computeOnServer(s -> {
+			if (engine.aquatic()) {
+				for (var pos : BlockPos.betweenClosed(floor.offset(-1,-2,-1), floor.offset(9,-1,1)))
+					s.overworld().setBlockAndUpdate(pos, Blocks.WATER.defaultBlockState());
+			} else if (climb) {
+				for (var pos : BlockPos.betweenClosed(floor.offset(1,0,-3), floor.offset(1,2,3)))
+					s.overworld().setBlockAndUpdate(pos, Blocks.STONE.defaultBlockState());
+			}
+			return spawn(s.overworld(), type, start);
+		});
+		var target = server.computeOnServer(s -> {
+			var pig = spawn(s.overworld(), EntityTypes.PIG, start.add(8,0,0));
+			pig.setNoAi(true);
+			mob.setLastHurtByMob(pig);
+			return pig;
+		});
+		try {
+			context.waitTicks(10);
+			if (engine.aquatic()) {
+				this.check(server.computeOnServer(s -> mob.checkSpawnRules(s.overworld(), EntitySpawnReason.NATURAL)
+					&& mob.checkSpawnObstruction(s.overworld())), "Studio: underwater spawn checks for " + spec.id());
+			}
+			int expected = engine.aquatic() ? 6 : climb ? 7 : 5;
+			this.check(server.computeOnServer(s -> mob.spatialPose() == expected && mob.isNoGravity() == !climb
+				&& (engine.aquatic() ? mob.isInWater() && mob.getX() > start.x + .5 && mob.canBreatheUnderwater()
+					: mob.getBoundingBox().minY > start.y + .5)), "Studio: physical " + spec.id() + " movement and gravity");
+			if (engine.movement().type().equals("amphibious") || Boolean.TRUE.equals(engine.movement().combatOnly())) {
+				server.runOnServer(s -> {
+					target.discard();
+					if (engine.aquatic()) mob.snapTo(start.x, floor.getY(), start.z + 4, 0, 0);
+				});
+				context.waitTicks(12);
+				this.check(server.computeOnServer(s -> mob.spatialPose() == 0 && !mob.isNoGravity() && mob.onGround()),
+					"Studio: " + spec.id() + " resumes native ground physics");
+			}
+		} finally {
+			server.runOnServer(s -> {
+				target.discard(); mob.discard();
+				if (engine.aquatic()) {
+					for (var pos : BlockPos.betweenClosed(floor.offset(-1,-2,-1), floor.offset(9,-1,1)))
+						s.overworld().setBlockAndUpdate(pos, Blocks.DIRT.defaultBlockState());
+				} else if (climb) {
+					for (var pos : BlockPos.betweenClosed(floor.offset(1,0,-3), floor.offset(1,2,3)))
+						s.overworld().setBlockAndUpdate(pos, Blocks.AIR.defaultBlockState());
+				}
+			});
+		}
+	}
+
 	private void checkHopper(ClientGameTestContext context, TestServerContext server, EntityType<StudioMob> type, BlockPos origin) {
 		var spec = StudioMob.TYPES.get(type);
 		var engine = spec.engine();
@@ -260,7 +316,10 @@ public class LongNoseMonkeyClientGameTest implements FabricClientGameTest {
 					return correct;
 				}), "Studio: right-click spawns " + spec.name());
 				if (spec.id().equals("frostbun") && spec.engine().directed()) this.checkFrostbun(context, server, entry.getKey(), origin);
-				else if (spec.engine().movement() != null) this.checkHopper(context, server, entry.getKey(), origin);
+				else if (spec.engine().spatial()) {
+					if (List.of("glider", "sentinel", "minnow", "skipper", "gecko").contains(spec.id()))
+						this.checkSpatial(context, server, entry.getKey(), origin);
+				} else if (spec.engine().movement() != null) this.checkHopper(context, server, entry.getKey(), origin);
 			}
 
 			// ------------------------------------------------------------------ spawn egg (real right-click)
@@ -277,6 +336,20 @@ public class LongNoseMonkeyClientGameTest implements FabricClientGameTest {
 					return mob != null && mob.getMaxHealth() == spec.health()
 						&& mob.getBreedOffspring(s.overworld(), mob).getType() == type;
 				}), "Studio: construct " + spec.id() + " with configured health and same-species offspring");
+				this.check(server.computeOnServer(s -> {
+					var mob = type.create(s.overworld(), EntitySpawnReason.COMMAND);
+					if (mob == null) return false;
+					for (float scale : new float[]{1, .55f, 1}) {
+						mob.setBaby(scale < 1);
+						var box = mob.getBoundingBox();
+						if (Math.abs(box.getXsize() - spec.worldWidth() * scale) > .0001
+							|| Math.abs(box.getZsize() - spec.worldWidth() * scale) > .0001
+							|| Math.abs(box.getYsize() - spec.worldHeight() * scale) > .0001) return false;
+					}
+					var physics = spec.engine().physics();
+					return physics == null || physics.stepHeight() == null || Math.abs(mob.getAttributeValue(
+						net.minecraft.world.entity.ai.attributes.Attributes.STEP_HEIGHT) - physics.stepHeight()) < .0001;
+				}), "Studio: native adult/baby collision and step height for " + spec.id());
 				if (!spec.animations().isEmpty()) {
 					this.check(com.longnosemonkey.client.StudioPoseCheck.matches(spec),
 						"Studio: adult and baby model keyframes for " + spec.id() + " (" + spec.animations().size() + " clips)");

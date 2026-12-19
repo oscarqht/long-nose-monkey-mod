@@ -47,6 +47,7 @@ final class FabricDriver extends CreatureDriver<LivingEntity> {
     protected Collection<LivingEntity> nearby(Vector3d center, double radius) {
         return level().getEntitiesOfClass(LivingEntity.class, new AABB(vec(center),vec(center)).inflate(radius));
     }
+    @Override protected boolean inWater() { return mob.isInWater(); }
     protected void go(Vector3d to, double speed) { mob.getNavigation().moveTo(to.x, to.y, to.z, speed); }
     protected void stop() { if (!mob.isInLove() || mob.isOrderedToSit()) mob.getNavigation().stop(); }
     protected void target(LivingEntity e) {

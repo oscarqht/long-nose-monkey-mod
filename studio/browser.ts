@@ -298,6 +298,56 @@ async function run() {
     );
     await click("Behavior");
     await page.getByLabel("Temperament").selectOption("Neutral");
+    const movement = page.getByRole("combobox", { name: "Movement" });
+    for (const [profile, action] of [
+      ["swim", "Swim"],
+      ["amphibious", "Swim"],
+      ["climb", "Climb"],
+      ["walk", "Walk"],
+      ["fly", "Fly"],
+      ["hover", "Fly"],
+    ]) {
+      await movement.selectOption(profile);
+      await page
+        .locator('.play [aria-pressed="true"]')
+        .filter({ hasText: action })
+        .waitFor();
+      assert.equal(
+        await page.getByLabel("Fit Paper collision").inputValue(),
+        profile === "walk" ? "off" : "on",
+      );
+    }
+    await page
+      .locator(".clip-name")
+      .filter({ hasText: /Curious tilt .* · Fly/ })
+      .waitFor();
+    await page.getByLabel("Fly only in combat").selectOption("on");
+    await page.getByLabel(/Cruise height/).fill("12");
+    await page.keyboard.press("Tab");
+    await page.getByText("Hover · 12 blocks").waitFor();
+    await page.getByLabel(/Cruise height/).fill("2.5");
+    await page.keyboard.press("Tab");
+    await page.getByText("Hover · 2.5 blocks").waitFor();
+    await page.getByLabel("Fall damage").selectOption("off");
+    await page.getByLabel(/Step height/).fill("1.25");
+    await page.keyboard.press("Tab");
+    await page.getByLabel("Fit Paper collision").selectOption("off");
+    await title("Playback");
+    await pause(400);
+    const hidden = await canvas.screenshot();
+    await title("Show collision box");
+    await pause(300);
+    const adult = await canvas.screenshot();
+    assert.ok(!hidden.equals(adult));
+    await click("Adult ↕");
+    await shot("spatial");
+    assert.ok(!adult.equals(await canvas.screenshot()));
+    await click("Baby ↕");
+    await title("Show collision box");
+    await title("Playback");
+    console.log(
+      "PASS spatial profiles, return to walking, hover altitude and adult/baby collision display",
+    );
     await click("Add health phase");
     const group = (title: string) =>
       page.locator(".advanced summary").filter({ hasText: title }).click();
@@ -416,6 +466,16 @@ async function run() {
           files[name === "Fabric" ? "studio/creatures.json" : "creatures.json"],
         );
         const { engine } = JSON.parse(raw).creatures[0];
+        assert.deepEqual(engine.movement, {
+          type: "hover",
+          altitude: 2.5,
+          combatOnly: true,
+        });
+        assert.deepEqual(engine.physics, {
+          fallDamage: false,
+          stepHeight: 1.25,
+          fitCollision: false,
+        });
         assert.equal(engine.personality.curiosity, 1);
         assert.deepEqual(engine.rules[0], {
           when: "health_below",
@@ -434,7 +494,20 @@ async function run() {
           ["idle", "sit", "attack"],
         );
         assert.ok(!raw.includes("fixture-only"));
-      } else assert.ok(files["Woodland-BP.mcpack"]);
+      } else {
+        const bp = unzipSync(files["Woodland-BP.mcpack"]);
+        const mob = JSON.parse(strFromU8(bp["entities/mosswing.json"]))[
+          "minecraft:entity"
+        ];
+        assert.ok(
+          mob.component_groups["studio:air"]["minecraft:navigation.hover"],
+        );
+        assert.ok(
+          mob.component_groups["studio:ground"]["minecraft:navigation.walk"],
+        );
+        assert.deepEqual(mob.description.scripts.animate, ["flight", "health"]);
+        assert.ok(bp["entities/mosswing.strike_1.json"]);
+      }
     }
     assert.deepEqual(issues, []);
     console.log(
@@ -442,7 +515,7 @@ async function run() {
     );
     await pause(800);
     await ctx.close();
-    await video.saveAs("../build/workflow.webm");
+    await video.saveAs(process.env.STUDIO_VIDEO ?? "../build/workflow.webm");
   } finally {
     next.kill();
     fixture.close();

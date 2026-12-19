@@ -5,6 +5,10 @@ import com.longnosemonkey.CreatureEngine;
 import com.longnosemonkey.CreaturePack.Spec;
 import com.longnosemonkey.CreatureEvents;
 import com.longnosemonkey.MovementController;
+import com.longnosemonkey.SpatialMotion;
+import java.util.function.Predicate;
+import org.bukkit.util.BoundingBox;
+import org.joml.Vector3d;
 import com.longnosemonkey.MovementController.Path;
 import com.longnosemonkey.MovementController.Velocity;
 import org.bukkit.*;
@@ -33,7 +37,14 @@ final class StudioController {
         // Keep swimming physics but no hunting, begging, leaping, breeding or target goals.
         var goals = Bukkit.getMobGoals();
         for (var goal : java.util.List.copyOf(goals.getAllGoals(proxy)))
-            if (!goal.getKey().equals(VanillaGoal.FLOAT)) goals.removeGoal(proxy, goal);
+            if (!spec.engine().floats() || !goal.getKey().equals(VanillaGoal.FLOAT)) goals.removeGoal(proxy, goal);
+        // Fit the native body inside the authored box. Paper only exposes uniform scale.
+        var engine = spec.engine();
+        proxy.getAttribute(Attribute.SCALE).setBaseValue(engine.fitCollision() ? spec.proxyScale() : 1);
+        var step = proxy.getAttribute(Attribute.STEP_HEIGHT);
+        step.setBaseValue(engine.physics() != null && engine.physics().stepHeight() != null
+            ? engine.physics().stepHeight() : step.getDefaultValue());
+        proxy.setGravity(true);
         proxy.setSilent(true);
         proxy.setTarget(null);
         if (spec.engine().hopOnly()) hold(proxy, true);
@@ -47,7 +58,10 @@ final class StudioController {
         if (engine.combat() != null) mob.getAttribute(Attribute.ATTACK_DAMAGE).setBaseValue(phase == null ? engine.combat().damage() : phase.damage());
     }
 
-    void react(String trigger, int tick) { controller.events.fire(trigger, tick); }
+    void react(String trigger, int tick) {
+        if (controller.spatial != null && trigger.equals("hurt")) controller.spatial.interrupt();
+        controller.events.fire(trigger, tick);
+    }
 
     CreatureEngine.State state() { return state; }
 
@@ -63,13 +77,60 @@ final class StudioController {
         }
     }
 
+    private BoundingBox body(Wolf mob, Location loc) {
+        double age = mob.isAdult() ? 1 : .55;
+        double width = spec.engine().fitCollision() ? spec.worldWidth() * age : mob.getWidth();
+        double height = spec.engine().fitCollision() ? spec.worldHeight() * age : mob.getHeight();
+        double x = loc.getX(), y = loc.getY(), z = loc.getZ();
+        return new BoundingBox(x-width/2, y, z-width/2, x+width/2, y+height, z+width/2);
+    }
+    boolean obstructed(Wolf mob, Location from, Location to) {
+        if (!spec.engine().fitCollision() || from.getWorld() != to.getWorld()) return false;
+        return blocked(body(mob, from), to.getX()-from.getX(), to.getY()-from.getY(), to.getZ()-from.getZ(),
+            mob::wouldCollideUsing);
+    }
+    static boolean blocked(BoundingBox box, double dx, double dy, double dz, Predicate<BoundingBox> collides) {
+        // Don't trap a mob already inside an obstruction. Sweep at the higher
+        // elevation so the riser itself doesn't veto stepping up or down.
+        if (collides.test(box)) return false;
+        if (dy != 0) {
+            var vertical = box.clone();
+            if (dy < 0) vertical.shift(dx, 0, dz);
+            if (collides.test(vertical.expandDirectional(0, dy, 0))) return true;
+        }
+        return (dx != 0 || dz != 0) && collides.test(box.clone().shift(0, Math.max(0, dy), 0)
+            .expandDirectional(dx, 0, dz));
+    }
+    private void steer(Wolf mob, boolean resting, int tick) {
+        var motion = controller.spatial;
+        var loc = mob.getLocation();
+        var box = body(mob, loc);
+        if (spec.engine().aquatic() && mob.isInWater()) mob.setRemainingAir(mob.getMaximumAir());
+        var velocity = motion.steer(new Vector3d(loc.getX(), loc.getY(), loc.getZ()), phase == null ? spec.speed() : phase.speed(),
+            resting, controller.events.paused(tick), new SpatialMotion.Terrain() {
+                public boolean clear(double x, double y, double z) {
+                    return !mob.wouldCollideUsing(box.clone().expandDirectional(x, y, z));
+                }
+                public boolean water(double x, double y, double z) {
+                    return loc.clone().add(x, y + .05, z).getBlock().getType() == Material.WATER;
+                }
+            });
+        if (mob.hasGravity() == motion.suspended()) mob.setGravity(!motion.suspended());
+        if (motion.pose() != 0) mob.setFallDistance(0);
+        if (velocity == null) return;
+        mob.setVelocity(new Vector(velocity.x, velocity.y, velocity.z));
+        if (Math.hypot(velocity.x, velocity.z) > .01) {
+            float yaw = (float)Math.toDegrees(Math.atan2(-velocity.x, velocity.z));
+            mob.setRotation(yaw, 0);
+            mob.setBodyYaw(yaw);
+        }
+    }
     private Path path(Wolf mob) {
         var path = mob.getPathfinder().getCurrentPath();
         boolean navigating = path != null && path.getNextPoint() != null && path.getFinalPoint() != null;
         if (!navigating && !controller.events.hopRequested()) return null;
         boolean obstructed = spec.engine().hopOnly() && spec.engine().movement().avoidObstacles() && mob.isOnGround()
-            && mob.getWorld().rayTraceBlocks(mob.getEyeLocation(), new Vector(0, 1, 0),
-                spec.engine().movement().jumpHeight() + mob.getHeight() - mob.getEyeHeight(), FluidCollisionMode.NEVER, true) != null;
+            && mob.wouldCollideUsing(body(mob, mob.getLocation()).expandDirectional(0, spec.engine().movement().jumpHeight(), 0));
         if (!navigating) return new Path(0, 0, 0, obstructed);
         var pos = mob.getLocation();
         var points = path.getPoints();
@@ -113,9 +174,10 @@ final class StudioController {
             health, mob.getTarget() != null, nearby, !mob.getWorld().isDayTime(), mob.getWorld().hasStorm(), mob.getBodyYaw(), v.getY()));
         effects(mob);
         hold(mob, !water && !mob.isInsideVehicle() && (engine.hopOnly() || controller.events.paused(tick)));
-        if (!mob.isDead() && (engine.movement() != null || !engine.events().isEmpty())) {
-            var move = controller.motion.step(tick, mob.isOnGround(), sitting || water || mob.isInsideVehicle(),
-                engine.movement() == null ? null : path(mob), new Velocity(v.getX(), v.getY(), v.getZ()));
+        if (controller.spatial != null) steer(mob, sitting || mob.isInsideVehicle() || mob.isDead(), tick);
+        if (!mob.isDead() && ((!engine.spatial() && engine.movement() != null) || controller.events.hopRequested())) {
+            var move = controller.motion.step(tick, mob.isOnGround(), sitting || water || mob.isInsideVehicle() || controller.spatial != null && controller.spatial.pose() != 0,
+                engine.movement() == null || engine.spatial() ? null : path(mob), new Velocity(v.getX(), v.getY(), v.getZ()));
             if (controller.motion.beganPreparation(tick)) effects(mob);
             if (move != null) mob.setVelocity(new Vector(move.x(), move.y(), move.z()));
         }

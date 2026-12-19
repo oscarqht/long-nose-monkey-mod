@@ -1,6 +1,7 @@
 package com.longnosemonkey.client;
 
 import com.longnosemonkey.CreatureRig;
+import com.longnosemonkey.SpatialMotion;
 import com.longnosemonkey.StudioMob;
 import com.longnosemonkey.CreatureEngine.Playback;
 import com.longnosemonkey.CreaturePack.*;
@@ -18,7 +19,7 @@ final class StudioRenderer extends AgeableMobRenderer<StudioMob, StudioRenderer.
     static void init() {
         StudioMob.TYPES.forEach((type, spec) -> EntityRendererRegistry.register(type, ctx -> new StudioRenderer(ctx, spec)));
     }
-    static class State extends LivingEntityRenderState { boolean sitting; Playback playback; }
+    static class State extends LivingEntityRenderState { boolean sitting; int motion; Playback playback; }
     private StudioRenderer(EntityRendererProvider.Context ctx, Spec s) {
         super(ctx, new Model(s, false), new Model(s, true), Math.min(4f, s.worldWidth()/2));
         texture = Identifier.fromNamespaceAndPath("studio", "textures/entity/" + s.id() + ".png");
@@ -28,6 +29,8 @@ final class StudioRenderer extends AgeableMobRenderer<StudioMob, StudioRenderer.
     @Override public void extractRenderState(StudioMob mob, State state, float delta) {
         super.extractRenderState(mob, state, delta);
         state.sitting = mob.isInSittingPose();
+        state.motion = mob.spatialPose();
+        state.walkAnimationSpeed = SpatialMotion.gaitSpeed(state.motion, state.walkAnimationSpeed);
         state.playback = mob.playback(delta, state.walkAnimationSpeed);
     }
 
@@ -109,8 +112,8 @@ final class StudioRenderer extends AgeableMobRenderer<StudioMob, StudioRenderer.
                 switch (p.motion()) {
                     case "head" -> node.yRot = (float)Math.toRadians(state.yRot);
                     case "leg" -> node.xRot = rig.legAngle(p, gait);
-                    case "tail" -> node.yRot = wave * .4f;
-                    case "wing" -> node.zRot = wave * .25f * Math.signum(p.at()[0]);
+                    case "tail" -> node.yRot = wave * (state.motion == SpatialMotion.SWIM ? 1 : .4f);
+                    case "wing" -> node.zRot = wave * (state.motion == SpatialMotion.FLIGHT ? 1 : .25f) * Math.signum(p.at()[0]);
                 }
             }
         }

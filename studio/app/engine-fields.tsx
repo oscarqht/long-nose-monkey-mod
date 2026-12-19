@@ -81,19 +81,21 @@ export default function EngineFields({
         Movement
         <select
           value={movement?.type ?? "walk"}
-          onChange={(e) =>
-            change({
-              movement:
-                e.target.value === "walk"
-                  ? undefined
-                  : {
-                      jumpHeight: 2.5,
-                      hopInterval: 0.8,
-                      ...movement,
-                      type: e.target.value === "hop_only" ? "hop_only" : "hop",
-                    },
-            })
-          }
+          onChange={(e) => {
+            const type = e.target.value as
+              NonNullable<Engine["movement"]>["type"] | "walk";
+            if (type === "walk") change({ movement: undefined });
+            else if (type === "hop" || type === "hop_only")
+              change({
+                movement: {
+                  jumpHeight: 2.5,
+                  hopInterval: 0.8,
+                  ...(movement && "jumpHeight" in movement ? movement : {}),
+                  type,
+                },
+              });
+            else change({ movement: { type } });
+          }}
         >
           <option value="walk">Walk</option>
           <option value="hop" disabled={!!conversion}>
@@ -101,6 +103,21 @@ export default function EngineFields({
           </option>
           <option value="hop_only" disabled={!!conversion}>
             Hop only
+          </option>
+          <option value="fly" disabled={!!conversion}>
+            Fly
+          </option>
+          <option value="hover" disabled={!!conversion}>
+            Hover
+          </option>
+          <option value="swim" disabled={!!conversion}>
+            Swim
+          </option>
+          <option value="amphibious" disabled={!!conversion}>
+            Amphibious
+          </option>
+          <option value="climb" disabled={!!conversion}>
+            Climb walls
           </option>
         </select>
       </label>
@@ -114,7 +131,41 @@ export default function EngineFields({
           <button onClick={() => edit(conversion)}>Convert visual hops</button>
         </>
       )}
-      {movement && (
+      {(movement?.type === "fly" || movement?.type === "hover") && (
+        <>
+          {value(
+            "Cruise height (blocks)",
+            movement.altitude ?? (movement.type === "fly" ? 3 : 1),
+            0.5,
+            12,
+            (altitude) => change({ movement: { ...movement, altitude } }),
+          )}
+          {toggle(
+            "Fly only in combat",
+            movement.combatOnly ?? false,
+            (combatOnly) => change({ movement: { ...movement, combatOnly } }),
+          )}
+          <small>
+            Height is measured above terrain. Hover adjusts more slowly. Combat
+            flight requires a target.
+          </small>
+        </>
+      )}
+      {movement?.type === "swim" && (
+        <small>
+          Spawn in water. Swimmers breathe underwater and do not walk on land.
+        </small>
+      )}
+      {movement?.type === "amphibious" && (
+        <small>Walk on land and switch to swimming in water.</small>
+      )}
+      {movement?.type === "climb" && (
+        <small>
+          Climb toward a destination when a wall blocks the way and there is
+          room overhead.
+        </small>
+      )}
+      {movement && "jumpHeight" in movement && (
         <>
           <div className="row">
             {value(
@@ -188,8 +239,21 @@ export default function EngineFields({
         </>
       )}
       {toggle("Fall damage", physics?.fallDamage, (fallDamage) =>
-        change({ physics: { fallDamage } }),
+        change({ physics: { ...physics, fallDamage } }),
       )}
+      {value("Step height (blocks)", physics?.stepHeight, 0, 2, (stepHeight) =>
+        change({ physics: { fallDamage: true, ...physics, stepHeight } }),
+      )}
+      {toggle(
+        "Fit Paper collision",
+        physics?.fitCollision ?? (!!movement && !("jumpHeight" in movement)),
+        (fitCollision) =>
+          change({ physics: { fallDamage: true, ...physics, fitCollision } }),
+      )}
+      <small>
+        Fabric uses the dimensions in Basics. Paper can fit its proxy and check
+        that box against terrain. Step height applies to Java.
+      </small>
       {toggle("Wander", behavior?.wander, (wander) =>
         change({ behavior: { ...behavior, wander } }),
       )}

@@ -7,6 +7,9 @@ import net.fabricmc.fabric.api.creativetab.v1.CreativeModeTabEvents;
 import net.fabricmc.fabric.api.biome.v1.*;
 import net.fabricmc.fabric.api.object.builder.v1.entity.FabricDefaultAttributeRegistry;
 import net.minecraft.core.Registry;
+import net.minecraft.core.BlockPos;
+import net.minecraft.tags.FluidTags;
+import org.joml.Vector3d;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.network.syncher.*;
 import net.minecraft.sounds.SoundEvents;
@@ -27,6 +30,8 @@ import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.SpawnEggItem;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.LevelAccessor;
+import net.minecraft.world.level.LevelReader;
 import net.minecraft.world.level.biome.Biomes;
 import net.minecraft.world.level.levelgen.Heightmap;
 
@@ -39,8 +44,10 @@ public final class StudioMob extends TamableAnimal {
             .findPath("studio/creatures.json").orElseGet(() -> loader.getConfigDir().resolve("creatures.json"));
         for (Spec s : CreaturePack.load(definitions)) {
             var key = ResourceKey.create(Registries.ENTITY_TYPE, Identifier.fromNamespaceAndPath("studio", s.id()));
+            boolean swimmer = s.spawnsInWater();
+            var category = swimmer ? MobCategory.WATER_CREATURE : MobCategory.CREATURE;
             var type = Registry.register(BuiltInRegistries.ENTITY_TYPE, key,
-                EntityType.Builder.of(StudioMob::new, MobCategory.CREATURE).sized(s.worldWidth(), s.worldHeight()).build(key));
+                EntityType.Builder.of(StudioMob::new, category).sized(s.worldWidth(), s.worldHeight()).build(key));
             TYPES.put(type, s);
             var eggKey = ResourceKey.create(Registries.ITEM, Identifier.fromNamespaceAndPath("studio", s.id() + "_spawn_egg"));
             var egg = Registry.register(BuiltInRegistries.ITEM, eggKey,
@@ -54,10 +61,14 @@ public final class StudioMob extends TamableAnimal {
                 var biome = switch (s.habitat()) {
                     case "plains" -> Biomes.PLAINS;
                     case "jungle" -> Biomes.JUNGLE;
+                    case "river" -> Biomes.RIVER;
+                    case "ocean" -> Biomes.OCEAN;
                     default -> Biomes.FOREST;
                 };
-                SpawnPlacements.register(type, SpawnPlacementTypes.ON_GROUND, Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, Animal::checkAnimalSpawnRules);
-                BiomeModifications.addSpawn(BiomeSelectors.includeByKey(biome), MobCategory.CREATURE, type, 6, 1, 3);
+                if (swimmer) SpawnPlacements.register(type, SpawnPlacementTypes.IN_WATER, Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,
+                    (entity, world, reason, pos, random) -> world.getFluidState(pos).is(FluidTags.WATER));
+                else SpawnPlacements.register(type, SpawnPlacementTypes.ON_GROUND, Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, Animal::checkAnimalSpawnRules);
+                BiomeModifications.addSpawn(BiomeSelectors.includeByKey(biome), category, type, 6, 1, 3);
             }
         }
     }
@@ -74,6 +85,8 @@ public final class StudioMob extends TamableAnimal {
 
     private StudioMob(EntityType<? extends StudioMob> type, Level world) {
         super(type, world);
+        var physics = spec().engine().physics();
+        if (physics != null && physics.stepHeight() != null) getAttribute(Attributes.STEP_HEIGHT).setBaseValue(physics.stepHeight());
         controller = new CreatureEngine.Controller(spec());
         driver = spec().engine().directed() ? new FabricDriver(this, spec(), controller) : null;
     }
@@ -87,11 +100,12 @@ public final class StudioMob extends TamableAnimal {
             !engine.hopOnly() && onGround() && v.horizontalDistance() > .16, (double)getHealth() / getMaxHealth(),
             getTarget() != null, owner != null && distanceToSqr(owner) <= 36, level.isDarkOutside(), level.isRaining(), yBodyRot, v.y));
         effects(level);
-        if (engine.movement() != null || !engine.events().isEmpty()) {
+        if (controller.spatial != null) steer(level);
+        if (!engine.spatial() && engine.movement() != null || controller.events.hopRequested()) {
             MovementController.Path path = null;
             var route = getNavigation().getPath();
             boolean navigating = route != null && !route.isDone();
-            if (engine.movement() != null && (navigating || controller.events.hopRequested())) {
+            if (!engine.spatial() && engine.movement() != null && (navigating || controller.events.hopRequested())) {
                 boolean obstructed = engine.hopOnly() && engine.movement().avoidObstacles() && onGround()
                     && !level.noCollision(this, getBoundingBox().expandTowards(0, engine.movement().jumpHeight(), 0));
                 path = !navigating ? new MovementController.Path(0, 0, 0, obstructed) : MovementController.route(route.getNextNodeIndex(), route.getNodeCount(), i -> {
@@ -99,7 +113,7 @@ public final class StudioMob extends TamableAnimal {
                     return new MovementController.Point(node.x, node.z);
                 }, obstructed);
             }
-            var move = controller.motion.step(tickCount, onGround(), isOrderedToSit() || isInSittingPose() || isInWater() || isPassenger(),
+            var move = controller.motion.step(tickCount, onGround(), isOrderedToSit() || isInSittingPose() || isInWater() || isPassenger() || spatialPose() != 0,
                 path, new MovementController.Velocity(v.x, v.y, v.z));
             if (controller.motion.beganPreparation(tickCount)) effects(level);
             if (move != null) setDeltaMovement(move.x(), move.y(), move.z());
@@ -117,8 +131,40 @@ public final class StudioMob extends TamableAnimal {
     @Override public boolean causeFallDamage(double distance, float multiplier, DamageSource source) {
         return spec().engine().fallDamage() && super.causeFallDamage(distance, multiplier, source);
     }
+    // The inherited land checks reject liquid and score dark water as unsuitable.
+    @Override public boolean checkSpawnRules(LevelAccessor level, EntitySpawnReason reason) {
+        return spec().spawnsInWater() ? level.getFluidState(blockPosition()).is(FluidTags.WATER)
+            : super.checkSpawnRules(level, reason);
+    }
+    @Override public boolean checkSpawnObstruction(LevelReader level) {
+        return spec().spawnsInWater() ? level.isUnobstructed(this) : super.checkSpawnObstruction(level);
+    }
+    // Match the Studio baby mesh, interaction box and projectile origins.
+    @Override public float getAgeScale() { return isBaby() ? .55f : 1; }
+    @Override public boolean canBreatheUnderwater() { return spec().engine().aquatic() || super.canBreatheUnderwater(); }
+    public int spatialPose() { return controller.spatial == null ? 0 : controller.spatial.pose(); }
+    private void steer(ServerLevel level) {
+        var motion = controller.spatial;
+        var velocity = motion.steer(new Vector3d(getX(), getY(), getZ()), getAttributeValue(Attributes.MOVEMENT_SPEED),
+            isOrderedToSit() || isInSittingPose() || isPassenger() || isInLove(), controller.events.paused(tickCount), new SpatialMotion.Terrain() {
+                public boolean clear(double x, double y, double z) {
+                    return level.noCollision(StudioMob.this, getBoundingBox().expandTowards(x, y, z));
+                }
+                public boolean water(double x, double y, double z) {
+                    return level.getFluidState(BlockPos.containing(getX()+x, getY()+y+.05, getZ()+z)).is(FluidTags.WATER);
+                }
+            });
+        setNoGravity(motion.suspended());
+        if (motion.pose() != 0) resetFallDistance();
+        if (velocity == null) return;
+        setDeltaMovement(velocity.x, velocity.y, velocity.z);
+        if (Math.hypot(velocity.x, velocity.z) > .01) {
+            setYRot((float)Math.toDegrees(Math.atan2(-velocity.x, velocity.z)));
+            setYBodyRot(getYRot());
+        }
+    }
     private boolean hold() {
-        return !isInWater() && !isPassenger() && (spec().engine().hopOnly() || controller.events.paused(tickCount));
+        return !isPassenger() && (spatialPose() != 0 || !isInWater() && (spec().engine().hopOnly() || controller.events.paused(tickCount)));
     }
     @Override public void travel(Vec3 input) { super.travel(hold() ? Vec3.ZERO : input); }
     @Override public void jumpFromGround() { if (!hold()) super.jumpFromGround(); }
@@ -152,13 +198,20 @@ public final class StudioMob extends TamableAnimal {
     }
     @Override public boolean hurtServer(ServerLevel level, DamageSource source, float amount) {
         boolean hurt = super.hurtServer(level, source, amount);
-        if (hurt && isAlive()) controller.events.fire("hurt", tickCount);
+        if (hurt && isAlive()) {
+            if (controller.spatial != null) controller.spatial.interrupt();
+            controller.events.fire("hurt", tickCount);
+        }
         return hurt;
     }
     @Override public void die(DamageSource source) {
         if (level() instanceof ServerLevel server) {
             controller.events.fire("death", tickCount);
             effects(server);
+        }
+        if (controller.spatial != null) {
+            controller.spatial.sync(0);
+            setNoGravity(false);
         }
         super.die(source);
     }
@@ -167,11 +220,12 @@ public final class StudioMob extends TamableAnimal {
         // Include the one-shot clock so late trackers don't start from frame zero.
         if (level().isClientSide()) {
             int packed = entityData.get(ACTION);
-            controller.sync(packed >>> 12, packed & 4095, tickCount);
+            if (controller.spatial != null) controller.spatial.sync(packed >>> 18);
+            controller.sync((packed >>> 12) & 63, packed & 4095, tickCount);
         } else {
             if (isDeadOrDying() && level() instanceof ServerLevel server) effects(server);
             var state = controller.state(tickCount, isInSittingPose(), !onGround(), 0, (double)getHealth() / getMaxHealth());
-            entityData.set(ACTION, (state.action() << 12) | state.elapsed());
+            entityData.set(ACTION, (spatialPose() << 18) | (state.action() << 12) | state.elapsed());
         }
     }
     public CreatureEngine.Playback playback(float delta, float speed) {
@@ -180,7 +234,7 @@ public final class StudioMob extends TamableAnimal {
     private Spec spec() { return TYPES.get(getType()); }
 
     @Override protected void registerGoals() {
-        goalSelector.addGoal(0, new FloatGoal(this));
+        if (spec().engine().floats()) goalSelector.addGoal(0, new FloatGoal(this));
         goalSelector.addGoal(1, new SitWhenOrderedToGoal(this));
         goalSelector.addGoal(2, new BreedGoal(this, 1));
         if (spec().engine().directed()) return;

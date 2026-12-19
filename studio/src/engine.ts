@@ -7,7 +7,16 @@ const phase = z.strictObject({
   speed: z.number().min(0.05).max(0.6),
   damage,
 });
-const poses = ["idle", "walk", "sit", "run", "airborne"] as const;
+const poses = [
+  "idle",
+  "walk",
+  "sit",
+  "run",
+  "airborne",
+  "fly",
+  "swim",
+  "climb",
+] as const;
 export const events = [
   "prepare",
   "takeoff",
@@ -36,6 +45,15 @@ export const events = [
 export const triggers = [...poses, ...events] as const;
 const named = z.string().regex(/^custom_[a-z][a-z0-9_]{0,23}$/);
 export const trigger = z.union([z.enum(triggers), named]);
+// Match CreatureEngine.Controller: resolve the loop independently of the
+// physical pose, so overlay clips still use the correct gait and wing presets.
+export function loopTrigger(clips: Clip[] | undefined, requested: string) {
+  if (clips?.some((a) => a.trigger === requested)) return requested;
+  if (requested === "fly")
+    return clips?.some((a) => a.trigger === "airborne") ? "airborne" : "idle";
+  if (["swim", "climb", "run"].includes(requested)) return "walk";
+  return requested;
+}
 export function reaction(trigger: string) {
   return events.some((e) => e === trigger) || trigger.startsWith("custom_");
 }
@@ -182,18 +200,32 @@ export const engine = z
       }, "Use unique events and existing, non-nested named actions")
       .optional(),
     movement: z
+      .discriminatedUnion("type", [
+        z.strictObject({
+          type: z.enum(["hop", "hop_only"]),
+          distance: z.number().min(0.25).max(6).optional(),
+          preparation: z.number().min(0).max(3).optional(),
+          recovery: z.number().min(0).max(5).optional(),
+          airSteering: z.number().min(0).max(1).optional(),
+          avoidObstacles: z.boolean().optional(),
+          jumpHeight: z.number().min(0.25).max(4),
+          hopInterval: z.number().min(0.2).max(10),
+        }),
+        z.strictObject({
+          type: z.enum(["fly", "hover"]),
+          altitude: z.number().min(0.5).max(12).optional(),
+          combatOnly: z.boolean().optional(),
+        }),
+        z.strictObject({ type: z.enum(["swim", "amphibious", "climb"]) }),
+      ])
+      .optional(),
+    physics: z
       .strictObject({
-        type: z.enum(["hop", "hop_only"]),
-        distance: z.number().min(0.25).max(6).optional(),
-        preparation: z.number().min(0).max(3).optional(),
-        recovery: z.number().min(0).max(5).optional(),
-        airSteering: z.number().min(0).max(1).optional(),
-        avoidObstacles: z.boolean().optional(),
-        jumpHeight: z.number().min(0.25).max(4),
-        hopInterval: z.number().min(0.2).max(10),
+        fallDamage: z.boolean(),
+        fitCollision: z.boolean().optional(),
+        stepHeight: z.number().min(0).max(2).optional(),
       })
       .optional(),
-    physics: z.strictObject({ fallDamage: z.boolean() }).optional(),
     combat: z.strictObject({ damage }).optional(),
     behavior: z
       .strictObject({
@@ -229,7 +261,10 @@ export const engine = z
   );
 
 export function visualMovementHop(clip: Clip) {
-  return !!clip.hopHeight && ["walk", "run", "airborne"].includes(clip.trigger);
+  return (
+    !!clip.hopHeight &&
+    ["walk", "run", "airborne", "fly", "swim", "climb"].includes(clip.trigger)
+  );
 }
 
 // Explicit opt-in only: keep all joint tracks and non-movement clips intact.
@@ -258,7 +293,7 @@ export function convertVisualHops(c: Creature) {
 // Solve the discrete vanilla gravity/drag recurrence, not a continuous parabola.
 // Mirror CreatureEngine.launchSpeed. Cache the trajectory outside the render loop.
 export function hopArc(movement: NonNullable<Creature["engine"]>["movement"]) {
-  if (!movement) return;
+  if (!movement || !("jumpHeight" in movement)) return;
   function arc(v: number) {
     const y = [0];
     while (y[y.length - 1] + v > 0) {
@@ -314,6 +349,7 @@ export function exportWarnings(
       );
     if (
       e?.movement &&
+      "jumpHeight" in e.movement &&
       e.movement.jumpHeight > 3 &&
       e.physics?.fallDamage !== false
     )
@@ -325,9 +361,24 @@ export function exportWarnings(
       (e || c.scale !== undefined || c.animations?.length)
     )
       warnings.add(
-        "Update the Paper loader. Studio directs the hidden wolf’s paths and combat. The proxy retains physical collision; the interaction box uses your dimensions.",
+        "Update the Paper loader. Studio directs the hidden wolf’s paths and combat. Fitted collision checks the authored box against terrain; native paths and entity contacts still use a uniformly scaled proxy.",
       );
-    if (target === "Bedrock" && e?.movement)
+    if (
+      e?.movement &&
+      "combatOnly" in e.movement &&
+      e.movement.combatOnly &&
+      c.temperament === "Passive"
+    )
+      warnings.add(
+        "Passive creatures do not acquire combat targets, so combat-only flight stays grounded.",
+      );
+    if (target === "Bedrock" && e?.physics?.stepHeight !== undefined)
+      warnings.add("Standalone Bedrock uses native step height.");
+    if (target === "Bedrock" && e?.movement && !("jumpHeight" in e.movement))
+      warnings.add(
+        "Standalone Bedrock uses native navigation. Flight height, wall climbing and water transitions can differ from Java.",
+      );
+    if (target === "Bedrock" && e?.movement && "jumpHeight" in e.movement)
       warnings.add(
         "Bedrock uses native jumping. Height and timing are approximate.",
       );
@@ -349,7 +400,7 @@ export function exportWarnings(
         c.animations?.some((a) => ["attack", "hurt"].includes(a.trigger)))
     )
       warnings.add(
-        "Standalone Bedrock uses native health phases and successful attack/hurt signals; timing may differ from Java.",
+        "Standalone Bedrock uses native health phases and successful melee attack/hurt signals; timing may differ from Java.",
       );
     if (
       target === "Bedrock" &&
@@ -368,7 +419,7 @@ export function exportWarnings(
     )
       warnings.add(
         target === "Bedrock"
-          ? "Standalone Bedrock omits personality, rules, timed attacks and projectiles. Uses native temperament and basic melee instead."
+          ? "Standalone Bedrock approximates aggression, loyalty, curiosity, simple item lures, timed attacks and projectiles. One unrestricted melee and one straight/ballistic shot per phase; no homing, target-specific moves, areas, effects or Java rule timing. Phases with no supported move have no attack. Shots use a fixed origin and do not trigger the melee animation."
           : "Use the updated loader for behavior rules, timed attacks and particle projectiles. Test in game before publishing.",
       );
     if (

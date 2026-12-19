@@ -1,16 +1,25 @@
-import { hopArc, reaction, sampleTrack } from "../src/engine";
+import { hopArc, loopTrigger, reaction, sampleTrack } from "../src/engine";
 import { rig } from "../src/rig";
 import { useEffect, useRef, useState } from "react";
 import * as T from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import {
   Creature,
+  collision,
   dimensions,
   pixels,
   sampleHop,
   surfaceOffsets,
 } from "../src/model";
-import { PersonStanding, Grid2x2, Sun, Focus, Play, Pause } from "lucide-react";
+import {
+  Box,
+  PersonStanding,
+  Grid2x2,
+  Sun,
+  Focus,
+  Play,
+  Pause,
+} from "lucide-react";
 export default function View({
   c,
   cue,
@@ -22,14 +31,27 @@ export default function View({
     [mode, set] = useState("Idle"),
     [baby, age] = useState(false),
     [playing, play] = useState(true),
+    [hitbox, showHitbox] = useState(false),
     [compare, showPlayer] = useState(false),
     [grid, toggle] = useState(true),
     [bright, light] = useState(true),
     reset = useRef(() => {}),
-    state = useRef({ mode, baby, playing, grid, bright });
+    state = useRef({ mode, baby, playing, grid, bright, hitbox });
   const restart = useRef(false);
   const previous = useRef(c.animations);
-  const motion = useRef(c.engine?.movement);
+  const movement = c.engine?.movement;
+  const motion = useRef(movement);
+  const altitude =
+    movement?.type === "fly" || movement?.type === "hover"
+      ? (movement.altitude ?? (movement.type === "fly" ? 3 : 1))
+      : 0;
+  const preview = altitude
+    ? "Fly"
+    : movement?.type === "climb"
+      ? "Climb"
+      : movement?.type === "swim" || movement?.type === "amphibious"
+        ? "Swim"
+        : "Walk";
   const label = (trigger: string) =>
     trigger === "run"
       ? "Fast walk"
@@ -40,11 +62,10 @@ export default function View({
         JSON.stringify(a) !==
         JSON.stringify(previous.current?.find((x) => x.trigger === a.trigger)),
     );
-    const hopping =
-      c.engine?.movement &&
-      JSON.stringify(c.engine.movement) !== JSON.stringify(motion.current);
-    if (hopping || changed) {
-      set(hopping ? "Walk" : label(changed!.trigger));
+    const motionChanged =
+      JSON.stringify(c.engine?.movement) !== JSON.stringify(motion.current);
+    if (motionChanged || changed) {
+      set(motionChanged ? preview : label(changed!.trigger));
       play(true);
     }
     previous.current = c.animations;
@@ -58,11 +79,10 @@ export default function View({
     }
   }, [cue]);
   const trigger = (action: string) =>
-    action === "Fast walk"
-      ? c.animations?.some((a) => a.trigger === "run")
-        ? "run"
-        : "walk"
-      : action.toLowerCase();
+    loopTrigger(
+      c.animations,
+      action === "Fast walk" ? "run" : action.toLowerCase(),
+    );
   const previewClip = (action: string) => {
     if (
       c.engine?.movement?.type === "hop_only" &&
@@ -73,14 +93,21 @@ export default function View({
   };
   const active = previewClip(mode);
   const actions = [
-    "Idle",
-    "Walk",
-    "Fast walk",
-    "Sit",
-    ...(c.animations ?? [])
-      .filter((a) => a.trigger === "airborne" || reaction(a.trigger))
-      .map((a) => label(a.trigger)),
-    ...(c.parts.some((p) => p.motion === "wing") ? ["Fly"] : []),
+    ...new Set([
+      "Idle",
+      "Walk",
+      "Fast walk",
+      "Sit",
+      ...(c.animations ?? [])
+        .filter(
+          (a) =>
+            ["airborne", "fly", "swim", "climb"].includes(a.trigger) ||
+            reaction(a.trigger),
+        )
+        .map((a) => label(a.trigger)),
+      ...(c.parts.some((p) => p.motion === "wing") ? ["Fly"] : []),
+      preview,
+    ]),
   ];
   useEffect(() => {
     state.current = {
@@ -88,6 +115,7 @@ export default function View({
       baby: baby && c.breed !== "none",
       playing,
       grid,
+      hitbox,
       bright,
     };
   });
@@ -162,7 +190,19 @@ export default function View({
       (nodes.get(p.parent ?? "") ?? root).add(m);
       nodes.set(p.id, m);
     }
-    const arc = hopArc(c.engine?.movement);
+    const arc = hopArc(movement);
+    const { width, height: bodyHeight } = collision(c);
+    // Keep this outside the animated hierarchy: offsets and joint scale are visual only.
+    const outline = new T.Box3Helper(
+      new T.Box3(
+        new T.Vector3(-width / 2, 0, -width / 2),
+        new T.Vector3(width / 2, bodyHeight, width / 2),
+      ),
+      0x13bfb2,
+    );
+    const physical = new T.Group();
+    physical.add(outline);
+    scene.add(physical);
     const body = nodes.get(c.parts[0].id)!;
     const rest = body.position.clone(),
       startPosition = rest.clone();
@@ -184,8 +224,14 @@ export default function View({
         }
       }
     }
+    // The authored body can extend beyond the mesh. Frame both at rest and at cruise.
+    for (const edge of [outline.box.min, outline.box.max])
+      box.expandByPoint(edge.clone().multiplyScalar(block));
     box.max.y += Math.max(
-      block * (c.engine?.movement?.jumpHeight ?? 0),
+      block *
+        (movement && "jumpHeight" in movement
+          ? movement.jumpHeight
+          : altitude || (preview === "Climb" ? 1 : 0)),
       ...(c.animations ?? []).map((a) => a.hopHeight ?? 0),
     );
     const player = new T.Group();
@@ -244,6 +290,7 @@ export default function View({
     let previousMode = "",
       blend = 1,
       startY = 0,
+      startLift = 0,
       phase = 0;
     let t = 0,
       last = performance.now();
@@ -260,6 +307,7 @@ export default function View({
         blend = previousMode && playing ? 0 : 1;
         previousMode = mode;
         startY = root.position.y;
+        startLift = physical.position.y;
         startPosition.copy(body.position);
         startScale = body.scale.x;
         t = 0;
@@ -278,10 +326,22 @@ export default function View({
       shadow.visible = !baby;
       const moving = mode === "Walk" || fast;
       const only = moving && c.engine?.movement?.type === "hop_only";
-      const walking = moving && !only;
-      const lift = moving && arc ? block * arc.height(t / c.tempo) : 0;
+      const walking = (moving && !only) || mode === "Climb" || mode === "Swim";
+      const lift =
+        block *
+        (moving && arc
+          ? arc.height(t / c.tempo)
+          : fly
+            ? altitude
+            : mode === "Climb"
+              ? (t / c.tempo) % 1
+              : 0);
+      physical.visible = state.current.hitbox;
+      physical.scale.setScalar(block * scale);
+      physical.position.y = T.MathUtils.lerp(startLift, lift, weight);
       const cycle = only ? arc?.phase(t / c.tempo) : undefined;
-      const pose = cycle?.trigger ?? (lift > 0 ? "airborne" : trigger(mode));
+      const pose =
+        cycle?.trigger ?? (moving && lift > 0 ? "airborne" : trigger(mode));
       const timed = c.animations?.find(
         (a) =>
           a.trigger === pose &&
@@ -307,7 +367,9 @@ export default function View({
         clip && !procedural
           ? sampleHop(clip, clipTime / clip.seconds)
           : fly
-            ? 6 + Math.sin(t * 4)
+            ? altitude
+              ? Math.sin(t * 2) * 0.08
+              : 6 + Math.sin(t * 4)
             : sit
               ? -drop
               : walking
@@ -341,7 +403,7 @@ export default function View({
               m.rotation.y = Math.sin(t * 1.6) * 0.12;
               break;
             case "tail":
-              m.rotation.y = Math.sin(t * 3) * 0.25;
+              m.rotation.y = mode === "Swim" ? swing : Math.sin(t * 3) * 0.25;
               break;
             case "wing":
               m.rotation.z =
@@ -378,6 +440,7 @@ export default function View({
       mat.dispose();
       player.children.forEach((piece) => (piece as T.Mesh).geometry.dispose());
       silhouette.dispose();
+      outline.dispose();
       floor.dispose();
       shadow.geometry.dispose();
       shadow.material.dispose();
@@ -401,12 +464,21 @@ export default function View({
             .join(" × ")}{" "}
           blocks (W/H/L)
         </small>
-        {c.engine?.movement && (mode === "Walk" || mode === "Fast walk") && (
+        {mode === "Fly" && (
           <p className="clip-name">
-            {c.engine.movement.type === "hop_only" ? "Hop only" : "Walk + hop"}{" "}
-            · {c.engine.movement.jumpHeight} blocks
+            {altitude
+              ? `${movement?.type === "hover" ? "Hover" : "Fly"} · ${altitude} blocks`
+              : "Wing preview only"}
           </p>
         )}
+        {movement &&
+          "jumpHeight" in movement &&
+          (mode === "Walk" || mode === "Fast walk") && (
+            <p className="clip-name">
+              {movement.type === "hop_only" ? "Hop only" : "Walk + hop"} ·{" "}
+              {movement.jumpHeight} blocks
+            </p>
+          )}
         {active && (
           <p className="clip-name">
             {active.name} ·{" "}
@@ -427,6 +499,13 @@ export default function View({
           onClick={() => showPlayer(!compare)}
         >
           <PersonStanding />
+        </button>
+        <button
+          title="Show collision box"
+          aria-pressed={hitbox}
+          onClick={() => showHitbox(!hitbox)}
+        >
+          <Box />
         </button>
         <button title="Reset camera" onClick={() => reset.current()}>
           <Focus />
