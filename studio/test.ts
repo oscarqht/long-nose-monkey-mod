@@ -11,6 +11,10 @@ import { GET, POST } from "./app/api/packs/route";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import test from "node:test";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import EngineFields from "./app/engine-fields";
+import View from "./app/view";
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
 import { unzipSync, strFromU8 } from "fflate";
@@ -320,7 +324,9 @@ test("state driven Bedrock and Geyser clips and Paper rigid child groups", () =>
     const clips = json(r["animations/mosswing.json"]).animations;
     assert.match(
       clips[desc.animations.move].bones.left_front.rotation[0],
-      /query.is_sitting/,
+      bytes === paper["studio-geyser.zip"]
+        ? /studio:movement_state/
+        : /query.is_sitting/,
     );
     assert.ok(clips[desc.animations.move].bones.body.position);
     assert.equal(desc.scripts.animate.length, 4);
@@ -759,6 +765,11 @@ test("converting an old visual hop preserves limb tracks and unrelated settings"
       { ...walk, trigger: "idle" as const, hopHeight: 2 },
     ],
   };
+  const form = renderToStaticMarkup(
+    createElement(EngineFields, { c: original, edit() {} }),
+  );
+  assert.match(form, /Convert visual hops/);
+  assert.match(form, /value="hop_only" disabled/);
   const converted = convertVisualHops(original)!;
   assert.deepEqual(converted.engine.movement, {
     type: "hop",
@@ -847,6 +858,8 @@ test("Java preserves the profile; Bedrock and Geyser select only supported chann
     fabricJar(readFileSync("public/Fabric-loader.jar"), [c]),
   );
   assert.ok(fabric["com/longnosemonkey/CreatureEngine$Controller.class"]);
+  assert.ok(fabric["com/longnosemonkey/MovementController.class"]);
+  assert.ok(fabric["com/longnosemonkey/CreatureEvents.class"]);
   for (const file of [paper["creatures.json"], fabric["studio/creatures.json"]])
     assert.deepEqual(json(file).creatures, [c]);
   assert.deepEqual(exportWarnings("Fabric", [sample(1)]), []);
@@ -885,9 +898,15 @@ test("Java preserves the profile; Bedrock and Geyser select only supported chann
       "minecraft:client_entity"
     ].description.animations;
     const clips = json(rp["animations/hopper.json"]).animations;
-    assert.equal(aliases.attack, undefined);
-    assert.equal(aliases.hurt, undefined);
-    assert.match(clips[aliases.walk].bones.leg.rotation[0], /move_speed/);
+    if (bytes === paper["studio-geyser.zip"]) {
+      assert.equal(clips[aliases.attack].loop, false);
+      assert.equal(clips[aliases.hurt].loop, false);
+      assert.match(clips[aliases.walk].bones.leg.rotation[0], /movement_state/);
+    } else {
+      assert.equal(aliases.attack, undefined);
+      assert.equal(aliases.hurt, undefined);
+      assert.match(clips[aliases.walk].bones.leg.rotation[0], /move_speed/);
+    }
     assert.deepEqual(clips[aliases.airborne].bones.leg.rotation["0.50000"], {
       pre: [0, 0, 0],
       post: [-50, 0, 0],
@@ -897,4 +916,126 @@ test("Java preserves the profile; Bedrock and Geyser select only supported chann
     assert.deepEqual(body.scale["0.25000"], [1.5, 1.5, 1.5]);
     assert.deepEqual(body.rotation["1.00000"], [0, 0, 0]);
   }
+});
+
+test("Behavior renders the movement profile, reaction choices and named dependencies", () => {
+  const c = pack.parse(json(readFileSync("../shared/test/hop-only.json")))
+    .creatures[0];
+  const form = renderToStaticMarkup(
+    createElement(EngineFields, { c, edit() {} }),
+  );
+  assert.match(form, /value="hop_only" selected/);
+  assert.match(form, /Air steering/);
+  assert.match(form, /selected="">action: custom_bounce/);
+  assert.match(form, /selected="">sound: chime/);
+  assert.match(form, /disabled="">Remove rule/);
+  assert.match(form, /Pause length/);
+  assert.doesNotMatch(form, /animation: walk/);
+  const preview = renderToStaticMarkup(createElement(View, { c }));
+  assert.match(preview, />Custom bounce</);
+  assert.match(preview, />Airborne</);
+  assert.doesNotMatch(preview, />Walk<span/);
+});
+
+test("hop-only movement, named rules and delayed steps survive AI patches", () => {
+  const c = pack.parse(json(readFileSync("../shared/test/hop-only.json")))
+    .creatures[0];
+  const engine = c.engine!,
+    movement = engine.movement!;
+  const patch = (next: unknown) =>
+    parseReply(JSON.stringify({ message: "ok", engine: next }), c).creature;
+  assert.deepEqual(patch(engine), c);
+  assert.equal(hopper().engine!.movement!.type, "hop");
+  const arc = hopArc(movement);
+  assert.ok(arc);
+  assert.equal(arc.phase(0.1).trigger, "prepare");
+  assert.equal(arc.height(0.1), 0);
+  assert.equal(arc.phase(0.6).trigger, "airborne");
+  assert.equal(arc.phase(1.2).trigger, "landing");
+  for (const bad of [
+    { distance: 7 },
+    { preparation: -1 },
+    { recovery: 6 },
+    { airSteering: 1.1 },
+    { avoidObstacles: 1 },
+  ])
+    assert.throws(() =>
+      patch({ ...engine, movement: { ...movement, ...bad } }),
+    );
+  const rule = (on: string, ...actions: unknown[]) => ({ on, actions });
+  const call = { type: "action", value: "custom_test" };
+  const hop = { type: "hop" };
+  for (const events of [
+    [rule("landing", call)],
+    [rule("custom_test", call)],
+    [rule("unknown", hop)],
+    [rule("hurt", hop), rule("hurt", hop)],
+    [rule("hurt", ...Array(9).fill(hop))],
+    [rule("hurt", { type: "sound", value: "command" })],
+    [rule("hurt", { type: "animation", value: "fed" })],
+    [rule("hurt", { type: "animation", value: "walk" })],
+    [rule("hurt", { ...hop, delay: 201 })],
+    [rule("hurt", { ...hop, script: "unsafe" })],
+    [rule("hurt", { type: "pause", ticks: 0 })],
+  ])
+    assert.throws(() => patch({ ...engine, events }));
+  assert.ok(
+    patch({
+      ...engine,
+      events: [
+        rule("custom_test", hop),
+        rule("landing", call, { type: "animation", value: "hurt", delay: 2 }),
+      ],
+    }),
+  );
+});
+
+test("Geyser keeps one-based clip IDs, interruption states and the server clock", () => {
+  const c = pack.parse(json(readFileSync("../shared/test/hop-only.json")))
+    .creatures[0];
+  c.tempo = 2;
+  const rp = unzipSync(unzipSync(bundle("Paper", [c]))["studio-geyser.zip"]);
+  assert.doesNotMatch(
+    strFromU8(rp["animations/hopper.json"]),
+    /query\.(is_sitting|modified_move_speed)/,
+  );
+  const desc = json(rp["entity/hopper.entity.json"])["minecraft:client_entity"]
+    .description;
+  const clips = json(rp["animations/hopper.json"]).animations;
+  const { states } = json(rp["animation_controllers/hopper.json"])
+    .animation_controllers[desc.animations.playback];
+  assert.deepEqual(desc.scripts.animate, ["playback"]);
+  assert.match(JSON.stringify(states.default.animations), /studio:airborne/);
+  assert.match(
+    JSON.stringify(states.default.animations),
+    /studio:movement_state/,
+  );
+  assert.match(states.first.on_entry[0], /studio:action_sequence/);
+  assert.match(states.first.transitions[1].second, /studio:action_sequence/);
+  assert.match(states.second.transitions[1].first, /studio:action_sequence/);
+  assert.match(states.first.transitions[0].default, /== 0/);
+  for (const [i, clip] of c.animations!.entries()) {
+    if (["walk", "run", "airborne"].includes(clip.trigger)) continue;
+    const oneShot = clips[desc.animations[clip.trigger]];
+    assert.equal(oneShot.loop, false);
+    assert.equal(oneShot.animation_length, clip.seconds / c.tempo);
+    assert.match(oneShot.anim_time_update, /studio:action_ticks/);
+    assert.equal(
+      Object.assign({}, ...states.first.animations)[clip.trigger],
+      `query.property('studio:action') == ${i + 1}`,
+    );
+  }
+  const standalone = unzipSync(
+    unzipSync(bundle("Bedrock", [c]))["Woodland-RP.mcpack"],
+  );
+  assert.equal(standalone["animation_controllers/hopper.json"], undefined);
+  assert.doesNotMatch(
+    strFromU8(standalone["entity/hopper.entity.json"]),
+    /custom_bounce|studio:action/,
+  );
+  assert.match(
+    exportWarnings("Bedrock", [c]).join(" "),
+    /hop-only.*event rules/,
+  );
+  assert.doesNotMatch(exportWarnings("Paper", [c]).join(" "), /omit/);
 });

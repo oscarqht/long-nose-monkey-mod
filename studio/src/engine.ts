@@ -7,12 +7,97 @@ const phase = z.strictObject({
   speed: z.number().min(0.05).max(0.6),
   damage,
 });
+const poses = ["idle", "walk", "sit", "run", "airborne"] as const;
+export const events = [
+  "prepare",
+  "takeoff",
+  "landing",
+  "turn",
+  "run_start",
+  "attack",
+  "hit",
+  "miss",
+  "recovery",
+  "hurt",
+  "low_health",
+  "healed",
+  "death",
+  "fed",
+  "tamed",
+  "petted",
+  "commanded",
+  "enemy_spotted",
+  "owner_nearby",
+  "target_lost",
+  "enter_water",
+  "night",
+  "rain",
+] as const;
+export const triggers = [...poses, ...events] as const;
+const named = z.string().regex(/^custom_[a-z][a-z0-9_]{0,23}$/);
+export const trigger = z.union([z.enum(triggers), named]);
+export function reaction(trigger: string) {
+  return events.some((e) => e === trigger) || trigger.startsWith("custom_");
+}
+const delay = z.int().min(0).max(200).optional();
+const action = z.discriminatedUnion("type", [
+  z.strictObject({
+    type: z.literal("animation"),
+    value: trigger.refine(reaction),
+    delay,
+  }),
+  z.strictObject({
+    type: z.literal("sound"),
+    value: z.enum(["chime", "pop", "jump"]),
+    delay,
+  }),
+  z.strictObject({
+    type: z.literal("particle"),
+    value: z.enum(["snow", "heart", "smoke", "cloud"]),
+    delay,
+  }),
+  z.strictObject({ type: z.literal("action"), value: named, delay }),
+  z.strictObject({
+    type: z.literal("pause"),
+    ticks: z.int().min(1).max(200),
+    delay,
+  }),
+  z.strictObject({ type: z.literal("hop"), delay }),
+]);
+const rule = z.strictObject({
+  on: z.union([z.enum(events), named]),
+  actions: z.array(action).min(1).max(8),
+  cooldown: z.int().min(0).max(1200).optional(),
+});
+
 // Optional on v1 packs. An absent section leaves native behavior alone.
 export const engine = z
   .strictObject({
+    events: z
+      .array(rule)
+      .max(32)
+      .refine((rules) => {
+        const names = new Set(rules.map((r) => r.on));
+        return (
+          names.size === rules.length &&
+          rules.every((r) =>
+            r.actions.every(
+              (a) =>
+                a.type !== "action" ||
+                (!r.on.startsWith("custom_") && names.has(a.value)),
+            ),
+          )
+        );
+      }, "Use unique events and existing, non-nested named actions")
+      .optional(),
     movement: z
       .strictObject({
-        type: z.literal("hop"),
+        type: z.enum(["hop", "hop_only"]),
+        distance: z.number().min(0.25).max(6).optional(),
+        preparation: z.number().min(0).max(3).optional(),
+        recovery: z.number().min(0).max(5).optional(),
+        airSteering: z.number().min(0).max(1).optional(),
+        avoidObstacles: z.boolean().optional(),
         jumpHeight: z.number().min(0.25).max(4),
         hopInterval: z.number().min(0.2).max(10),
       })
@@ -38,19 +123,6 @@ export const engine = z
     (e) => !e.phases?.length || !!e.combat,
     "Set base combat damage before adding phases",
   );
-
-export const triggers = [
-  "idle",
-  "walk",
-  "sit",
-  "run",
-  "airborne",
-  "attack",
-  "hurt",
-] as const;
-export function reaction(trigger: string) {
-  return trigger === "attack" || trigger === "hurt";
-}
 
 export function visualMovementHop(clip: Clip) {
   return !!clip.hopHeight && ["walk", "run", "airborne"].includes(clip.trigger);
@@ -99,12 +171,24 @@ export function hopArc(movement: NonNullable<Creature["engine"]>["movement"]) {
     else hi = mid;
   }
   const y = arc(hi);
-  const period = Math.max(y.length - 1, Math.ceil(movement.hopInterval * 20));
+  const only = movement.type === "hop_only";
+  const prep = only ? Math.ceil((movement.preparation ?? 0.15) * 20) : 0;
+  const recovery = only ? Math.ceil((movement.recovery ?? 0.2) * 20) : 0;
+  const period =
+    prep +
+    Math.max(y.length - 1 + recovery, Math.ceil(movement.hopInterval * 20));
   return {
     power: hi,
     landingDelay: (period - (y.length - 1)) / 20,
+    phase(seconds: number) {
+      const t = (seconds * 20) % period;
+      if (t < prep) return { trigger: "prepare", time: t / 20 };
+      const landed = t - prep - (y.length - 1);
+      if (landed < 0) return { trigger: "airborne", time: (t - prep) / 20 };
+      return { trigger: "landing", time: landed / 20 };
+    },
     height(seconds: number) {
-      const tick = (seconds * 20) % period,
+      const tick = Math.max(0, ((seconds * 20) % period) - prep),
         i = Math.floor(tick);
       return (y[i] ?? 0) * (1 - tick + i) + (y[i + 1] ?? 0) * (tick - i);
     },
@@ -143,20 +227,25 @@ export function exportWarnings(
       warnings.add(
         "Bedrock uses native jumping. Height and timing are approximate.",
       );
-    if (
-      target !== "Fabric" &&
-      c.animations?.some((a) => a.trigger === "run" || a.trigger === "airborne")
-    )
+    if (target === "Bedrock" && e?.movement?.type === "hop_only")
       warnings.add(
-        `${target === "Paper" ? "Geyser" : "Bedrock"} detects running and airborne poses from native movement. Transitions may differ from Studio.`,
+        "Standalone Bedrock cannot enforce hop-only travel, steering or recovery.",
+      );
+    if (target === "Bedrock" && e?.events?.length)
+      warnings.add(
+        "Standalone Bedrock omits event rules, named actions and their effects.",
+      );
+    if (target === "Paper" && (e?.events?.length || c.animations?.length))
+      warnings.add(
+        "Geyser animation sync requires the updated Paper loader, matching studio-geyser.zip and custom entity properties.",
       );
     if (target === "Bedrock" && e?.phases?.length)
       warnings.add(
         "Bedrock uses base speed and damage, without health phases.",
       );
-    if (target !== "Fabric" && c.animations?.some((a) => reaction(a.trigger)))
+    if (target === "Bedrock" && c.animations?.some((a) => reaction(a.trigger)))
       warnings.add(
-        `${target === "Paper" ? "Geyser clients" : "Bedrock"} omit attack and hurt clips. Gameplay damage is separate.`,
+        "Standalone Bedrock omits attack and hurt clips and other one-shot reactions. Gameplay damage is separate.",
       );
   }
   return [...warnings];

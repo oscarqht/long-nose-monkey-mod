@@ -830,8 +830,8 @@ export default function Studio() {
                 </div>
               ))}
               <small>
-                Ask chat for idle, walk, run, sit, airborne, attack or hurt
-                clips. Use Behavior for physical hops.
+                Ask chat for pose or event clips. Use Behavior for hop-only
+                movement, landing effects and timed actions.
               </small>
               <div className="row">
                 {number("tempo", "Tempo ×")}

@@ -302,6 +302,8 @@ h1 {
 }
 .play {
   max-width: calc(100% - 24px);
+  max-height: 30%;
+  overflow-y: auto;
   flex-wrap: wrap;
   justify-content: center;
 }

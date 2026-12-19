@@ -49,7 +49,15 @@ export default function View({ c }: { c: Creature }) {
         ? "run"
         : "walk"
       : action.toLowerCase();
-  const active = c.animations?.find((a) => a.trigger === trigger(mode));
+  const previewClip = (action: string) => {
+    if (
+      c.engine?.movement?.type === "hop_only" &&
+      (action === "Walk" || action === "Fast walk")
+    )
+      return;
+    return c.animations?.find((a) => a.trigger === trigger(action));
+  };
+  const active = previewClip(mode);
   const actions = [
     "Idle",
     "Walk",
@@ -253,13 +261,24 @@ export default function View({ c }: { c: Creature }) {
         scale = baby ? 0.55 : 1;
       root.scale.setScalar(scale);
       shadow.visible = !baby;
-      const walking = mode === "Walk" || fast;
-      const lift = walking && arc ? block * arc.height(t / c.tempo) : 0;
-      const airborne =
-        lift > 0 && c.animations?.find((a) => a.trigger === "airborne");
+      const moving = mode === "Walk" || fast;
+      const only = moving && c.engine?.movement?.type === "hop_only";
+      const walking = moving && !only;
+      const lift = moving && arc ? block * arc.height(t / c.tempo) : 0;
+      const cycle = only ? arc?.phase(t / c.tempo) : undefined;
+      const pose = cycle?.trigger ?? (lift > 0 ? "airborne" : trigger(mode));
+      const timed = c.animations?.find(
+        (a) =>
+          a.trigger === pose &&
+          (!cycle || !reaction(a.trigger) || cycle.time * c.tempo < a.seconds),
+      );
       const clip =
-        airborne || c.animations?.find((a) => a.trigger === trigger(mode));
-      if (clip && reaction(clip.trigger) && t >= clip.seconds) {
+        timed ??
+        c.animations?.find(
+          (a) => a.trigger === (only ? "idle" : trigger(mode)),
+        );
+      const clipTime = cycle && timed ? cycle.time * c.tempo : t;
+      if (!cycle && clip && reaction(clip.trigger) && t >= clip.seconds) {
         set("Idle");
         return;
       }
@@ -271,7 +290,7 @@ export default function View({ c }: { c: Creature }) {
       const stride = Math.sin(phase);
       const height =
         clip && !procedural
-          ? sampleHop(clip, t / clip.seconds)
+          ? sampleHop(clip, clipTime / clip.seconds)
           : fly
             ? 6 + Math.sin(t * 4)
             : sit
@@ -292,7 +311,7 @@ export default function View({ c }: { c: Creature }) {
           body.scale.setScalar(1);
         }
         if (clip && track) {
-          const pose = sampleTrack(track, t / clip.seconds);
+          const pose = sampleTrack(track, clipTime / clip.seconds);
           const [x, y, z] = pose.rotation.map(T.MathUtils.degToRad);
           m.rotation.set(x, y, z, "ZYX");
           if (pose.offset) {
@@ -369,7 +388,8 @@ export default function View({ c }: { c: Creature }) {
         </small>
         {c.engine?.movement && (mode === "Walk" || mode === "Fast walk") && (
           <p className="clip-name">
-            Physical hop · {c.engine.movement.jumpHeight} blocks
+            {c.engine.movement.type === "hop_only" ? "Hop only" : "Walk + hop"}{" "}
+            · {c.engine.movement.jumpHeight} blocks
           </p>
         )}
         {active && (
@@ -381,7 +401,7 @@ export default function View({ c }: { c: Creature }) {
                   active.tracks.every((t) => t.frames.length === 1)
                 ? "Held pose"
                 : `${+(active.seconds / c.tempo).toFixed(2)}s loop`}{" "}
-            · {mode}
+            · {mode.replaceAll("_", " ")}
           </p>
         )}
       </div>
@@ -421,8 +441,8 @@ export default function View({ c }: { c: Creature }) {
             aria-pressed={(actions.includes(mode) ? mode : "Idle") === a}
             onClick={() => set(a)}
           >
-            {a}
-            {c.animations?.some((x) => x.trigger === trigger(a)) && (
+            {a.replaceAll("_", " ")}
+            {previewClip(a) && (
               <span aria-hidden="true" style={{ color: "var(--accent)" }}>
                 ◆
               </span>

@@ -82,7 +82,7 @@ final class StudioRenderer extends AgeableMobRenderer<StudioMob, StudioRenderer.
             float t = state.ageInTicks * spec.tempo();
             var clip = state.playback.clip();
             float phase = clip == null ? 0 : state.playback.ticks() * spec.tempo() / (20 * clip.seconds());
-            var gait = rig.gait(t, spec.swing(), state.sitting, state.walkAnimationSpeed);
+            var gait = rig.gait(t, spec.swing(), state.sitting, spec.engine().hopOnly() ? 0 : state.walkAnimationSpeed);
             var body = nodes.get(spec.parts().getFirst().id());
             if (clip == null || clip.usesGaitHeight(spec)) body.y -= gait.height();
             else body.y -= clip.lift(phase);

@@ -108,11 +108,13 @@ public class LongNoseMonkeyClientGameTest implements FabricClientGameTest {
 				mob.getNavigation().moveTo(start.x + 10, start.y, start.z, 1);
 				return mob.getBoundingBox().minY;
 			});
+			// Keep the native route alive for a second launch if it has enough room and recovery time.
+			boolean repeat = engine.hopOnly() && engine.movement().distance() <= 4 && engine.movement().recovery() >= .3;
 			double peak = 0;
-			for (int i = 0; i < 30; i++) {
+			for (int i = 0; i < 30 + 20 * engine.movement().preparation(); i++) {
 				context.waitTicks(1);
 				double lift = server.computeOnServer(s -> mob.getBoundingBox().minY) - floor;
-				if (peak == 0 && lift > 0) server.runOnServer(s -> mob.getNavigation().stop());
+				if (!repeat && peak == 0 && lift > 0) server.runOnServer(s -> mob.getNavigation().stop());
 				peak = Math.max(peak, lift);
 				if (peak > 0 && lift == 0) break;
 			}
@@ -120,6 +122,33 @@ public class LongNoseMonkeyClientGameTest implements FabricClientGameTest {
 				"Studio: physical hop apex for " + spec.id() + " = " + peak + " blocks");
 			this.check(server.computeOnServer(s -> mob.onGround() && Math.abs(mob.getBoundingBox().minY - floor) < .01),
 				"Studio: hitbox lands on the ground for " + spec.id());
+			if (engine.hopOnly()) {
+				var landed = server.computeOnServer(s -> mob.position());
+				double distance = landed.x - start.x;
+				this.check(Math.abs(distance - engine.movement().distance()) < .08 && Math.abs(landed.z - start.z) < .08,
+					"Studio: physical hop forward for " + spec.id() + " = " + distance + " blocks");
+				context.waitTicks(5);
+				this.check(server.computeOnServer(s -> mob.position().distanceTo(landed) < .001),
+					"Studio: no post-landing drift for " + spec.id());
+				if (spec.id().equals("hop_only") && spec.clip("custom_bounce") != null) {
+					this.check(server.computeOnServer(s -> mob.playback(0, 0).clip() == spec.clip("custom_bounce")),
+						"Studio: named landing reaction for " + spec.id());
+				}
+				if (repeat) {
+					var profile = engine.movement();
+					boolean lifted = false;
+					for (int i = 0; i < 30 + 20 * (profile.preparation() + Math.max(profile.recovery(), profile.hopInterval())); i++) {
+						context.waitTicks(1);
+						boolean grounded = server.computeOnServer(s -> mob.onGround());
+						if (lifted && grounded) break;
+						if (!grounded) lifted = true;
+					}
+					server.runOnServer(s -> mob.getNavigation().stop());
+					this.check(lifted && server.computeOnServer(s -> mob.onGround() &&
+						mob.position().distanceTo(landed.add(profile.distance(), 0, 0)) < .08),
+						"Studio: second forward hop on the same route for " + spec.id());
+				}
+			}
 			if (!engine.fallDamage()) {
 				server.runOnServer(s -> mob.snapTo(start.x, floor + 6, start.z, 0, 0));
 				context.waitTicks(25);

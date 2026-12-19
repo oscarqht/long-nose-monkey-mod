@@ -1,5 +1,11 @@
 package com.longnosemonkey.paper;
+
+import com.longnosemonkey.CreatureEngine.State;
 import org.geysermc.geyser.api.GeyserApi;
+import org.geysermc.geyser.api.entity.property.type.GeyserIntEntityProperty;
+import org.geysermc.geyser.api.entity.type.GeyserEntity;
+import org.geysermc.geyser.api.event.lifecycle.GeyserDefineEntityPropertiesEvent;
+import java.util.concurrent.ConcurrentHashMap;
 import org.geysermc.geyser.api.entity.custom.CustomEntityDefinition;
 import org.geysermc.geyser.api.event.EventRegistrar;
 import org.geysermc.geyser.api.event.java.ServerSpawnEntityEvent;
@@ -12,10 +18,36 @@ import java.util.*;
 import org.bukkit.plugin.java.JavaPlugin;
 
 final class StudioGeyser {
-    static void register(JavaPlugin plugin, Set<String> ids, Map<UUID,String> species) {
+    private record Properties(GeyserIntEntityProperty action, GeyserIntEntityProperty sequence,
+                              GeyserIntEntityProperty elapsed, GeyserIntEntityProperty movement,
+                              GeyserIntEntityProperty phase, GeyserIntEntityProperty airborne) {
+        void apply(GeyserEntity entity, State s) {
+            if (s == null) return;
+            entity.updateProperty(action, s.action());
+            entity.updateProperty(sequence, s.sequence());
+            entity.updateProperty(elapsed, s.elapsed());
+            entity.updateProperty(movement, s.movement());
+            entity.updateProperty(phase, s.phase());
+            entity.updateProperty(airborne, s.airborne() ? 1 : 0);
+        }
+    }
+
+    @SuppressWarnings("removal") // Geyser runs asynchronous entity lookups on the viewer's session thread.
+    static StudioService.Publisher register(JavaPlugin plugin, Set<String> ids, Map<UUID,String> species, Map<UUID,State> states) {
         var bus = GeyserApi.api().eventBus();
         var registrar = EventRegistrar.of(plugin);
-        var defs = new java.util.concurrent.ConcurrentHashMap<String,CustomEntityDefinition>();
+        var defs = new ConcurrentHashMap<String, CustomEntityDefinition>();
+        var properties = new ConcurrentHashMap<String, Properties>();
+        bus.subscribe(registrar, GeyserDefineEntityPropertiesEvent.class, event -> ids.forEach(id -> {
+            var type = Identifier.of("studio", id);
+            properties.put(id, new Properties(
+                event.registerIntegerProperty(type, Identifier.of("studio", "action"), 0, 32, 0),
+                event.registerIntegerProperty(type, Identifier.of("studio", "action_sequence"), 0, 65535, 0),
+                event.registerIntegerProperty(type, Identifier.of("studio", "action_ticks"), 0, 2400, 0),
+                event.registerIntegerProperty(type, Identifier.of("studio", "movement_state"), 0, 4, 0),
+                event.registerIntegerProperty(type, Identifier.of("studio", "health_phase"), 0, 4, 0),
+                event.registerIntegerProperty(type, Identifier.of("studio", "airborne"), 0, 1, 0)));
+        }));
         bus.subscribe(registrar, GeyserDefineEntitiesEvent.class, event -> ids.forEach(id -> {
             var def = CustomEntityDefinition.of(Identifier.of("studio", id));
             event.register(def);
@@ -26,7 +58,25 @@ final class StudioGeyser {
         bus.subscribe(registrar, ServerSpawnEntityEvent.class, event -> {
             String id = species.get(event.uuid());
             var def = id == null ? null : defs.get(id);
-            if (def != null && def.registered()) event.definition(def);
+            if (def == null || !def.registered()) return;
+            event.definition(def);
+            var props = properties.get(id);
+            UUID uuid = event.uuid();
+            if (props != null) event.preSpawnConsumer(entity -> props.apply(entity, states.get(uuid)));
         });
+        return (uuid, javaId, next) -> {
+            if (next.equals(states.put(uuid, next))) return;
+            String id = species.get(uuid);
+            if (id == null) return;
+            var props = properties.get(id);
+            var def = defs.get(id);
+            if (props == null || def == null) return;
+            for (var viewer : GeyserApi.api().onlineConnections()) {
+                viewer.entities().entityByJavaId(javaId).thenAccept(entity -> {
+                    // Read the latest immutable snapshot: a late callback cannot rewind or revive an action.
+                    if (entity != null && entity.definition() == def) props.apply(entity, states.get(uuid));
+                });
+            }
+        };
     }
 }

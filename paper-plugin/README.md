@@ -71,3 +71,23 @@ Requires Java 25 (provisioned by Gradle) and Paper **26.3** (built against 26.3 
 - `java-harness/`: an unmodded 26.3 client (Fabric Loader/API only, used as the test driver) that joins the sandbox, accepts the pack and takes screenshots:
   `./gradlew -p paper-plugin/e2e/java-harness runClientGameTest -Plnm.server=<tailscale-ip>:25570 -Plnm.jungle="x z"`.
 - Habitat photos (`HabitatScenario`, results in `docs/screenshots/habitat/`): `-Plnm.scenario=habitat -Plnm.habitats="x z jungle;x z mangrove_swamp"` (find spots with `/locate biome`). For each spot it picks a patch of forest floor with clear sight lines and spawns a wild family (two adults, two babies) with `/monkey spawn`. A hidden slowness effect keeps the family in place. It then takes a family shot, a parent-and-baby close-up and a wide shot, with the HUD hidden. Each camera pose is also photographed empty first (`plate_*`), and the screen rectangle of every monkey is logged, so a script can check that each monkey actually appears in each photo.
+
+## Studio regression server
+
+For Studio creatures, use the [Studio installation instructions](../studio/README.md#paper--java-263-build-277-java-runtime-25). Put `creatures.json` and its matching unexpanded `studio-geyser.zip` in `plugins/LongNoseMonkey/`. Give Java clients the matching `studio-java.zip` separately. For Bedrock viewers enable custom content on Geyser-Spigot 2.12.2 (tested build 1333). Paper publishes `studio:action`, `studio:action_sequence`, `studio:action_ticks`, `studio:movement_state`, `studio:health_phase` and `studio:airborne` per creature. The sequence restarts identical clips, and elapsed ticks let a new viewer resume an action. This is not the standalone Bedrock add-on.
+
+Run from the repository root with a JDK 25 on `PATH`, Python 3 and the Studio npm dependencies installed. Set `CACHE` to an existing **test** installation with an accepted `eula.txt`, Paper 26.3 build 277 as `paper.jar`, `cache/mojang_26.3.jar` and its `libraries/`. The launcher copies these inputs into a temporary directory, exports the hop-only fixture, builds a test-only probe and starts a fresh loopback server. It never needs live worlds or credentials. Do not use the disposable offline settings on a public server.
+
+```sh
+./gradlew -p paper-plugin test build
+JAR=paper-plugin/build/libs/long-nose-monkey-paper-1.0.2.jar
+python3 paper-plugin/e2e/studio-check.py "$CACHE" "$JAR"
+
+# Optional: also provide $CACHE/plugins/Geyser-Spigot.jar and a working native RakNet transport.
+npm install --prefix build/p0-clients --no-save bedrock-protocol@3.62.0
+NODE_PATH="$PWD/build/p0-clients/node_modules" python3 paper-plugin/e2e/studio-check.py "$CACHE" "$JAR" --geyser
+```
+
+The viewer test uses `raknet-native` 1.2.3. It may require CMake, a C++ compiler and matching Node headers. On macOS arm64 with Node 26, the optimized native transport crashed; the tested local CMake build used `CMAKE_POLICY_VERSION_MINIMUM=3.5` and `CMAKE_CXX_FLAGS_RELEASE=-O0 -DNDEBUG`. This is a test dependency, not a loader dependency.
+
+`PROBE_PASS` checks repeated physical hops, the shared hip pivot during rotation, hitbox/display alignment, resting drift, damage, healing and cleanup. With `--geyser`, also require `INTERACTION_PASS` and `VIEWERS_PASS`. Two initial viewers receive landing effects. A third connects during petting. All download and compare the exported pack and check the repeated attack sequences, hurt interruption and idle reset. One viewer also loses and regains tracking mid-attack. Interactions use Bukkit events dispatched with a connected player (tame, feed, sit, stand and pet). This verifies protocol data and server transforms, not graphical rendering or real client clicks.

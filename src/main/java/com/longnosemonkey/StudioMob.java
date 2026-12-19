@@ -7,6 +7,10 @@ import net.fabricmc.fabric.api.creativetab.v1.CreativeModeTabEvents;
 import net.fabricmc.fabric.api.biome.v1.*;
 import net.fabricmc.fabric.api.object.builder.v1.entity.FabricDefaultAttributeRegistry;
 import net.minecraft.core.Registry;
+import net.minecraft.core.particles.ParticleTypes;
+import net.minecraft.network.syncher.*;
+import net.minecraft.sounds.SoundEvents;
+import net.minecraft.world.phys.Vec3;
 import net.minecraft.core.registries.*;
 import net.minecraft.resources.*;
 import net.minecraft.server.level.ServerLevel;
@@ -59,7 +63,11 @@ public final class StudioMob extends TamableAnimal {
     }
 
     private final CreatureEngine.Controller controller;
-    private boolean swinging;
+    private static final EntityDataAccessor<Integer> ACTION = SynchedEntityData.defineId(StudioMob.class, EntityDataSerializers.INT);
+    @Override protected void defineSynchedData(SynchedEntityData.Builder builder) {
+        super.defineSynchedData(builder);
+        builder.define(ACTION, 0);
+    }
     private CreatureEngine.Phase phase;
     private boolean initialized;
 
@@ -70,13 +78,28 @@ public final class StudioMob extends TamableAnimal {
     @Override protected void customServerAiStep(ServerLevel level) {
         super.customServerAiStep(level);
         var engine = spec().engine();
-        if (engine.movement() != null) {
-            double up = controller.hop(tickCount, onGround(), !getNavigation().isDone(),
-                isOrderedToSit() || isInSittingPose() || isInWater() || isPassenger() || getDeltaMovement().y > 0);
-            if (up > 0) {
-                var v = getDeltaMovement();
-                setDeltaMovement(v.x, up, v.z);
+        var v = getDeltaMovement();
+        var owner = getOwner();
+        controller.events.observe(tickCount, new CreatureEvents.Sample(onGround(), isInWater(),
+            !engine.hopOnly() && onGround() && v.horizontalDistance() > .16, (double)getHealth() / getMaxHealth(),
+            getTarget() != null, owner != null && distanceToSqr(owner) <= 36, level.isDarkOutside(), level.isRaining(), yBodyRot, v.y));
+        effects(level);
+        if (engine.movement() != null || !engine.events().isEmpty()) {
+            MovementController.Path path = null;
+            var route = getNavigation().getPath();
+            boolean navigating = route != null && !route.isDone();
+            if (engine.movement() != null && (navigating || controller.events.hopRequested())) {
+                boolean obstructed = engine.hopOnly() && engine.movement().avoidObstacles() && onGround()
+                    && !level.noCollision(this, getBoundingBox().expandTowards(0, engine.movement().jumpHeight(), 0));
+                path = !navigating ? new MovementController.Path(0, 0, 0, obstructed) : MovementController.route(route.getNextNodeIndex(), route.getNodeCount(), i -> {
+                    var node = route.getEntityPosAtNode(this, i).subtract(position());
+                    return new MovementController.Point(node.x, node.z);
+                }, obstructed);
             }
+            var move = controller.motion.step(tickCount, onGround(), isOrderedToSit() || isInSittingPose() || isInWater() || isPassenger(),
+                path, new MovementController.Velocity(v.x, v.y, v.z));
+            if (controller.motion.beganPreparation(tickCount)) effects(level);
+            if (move != null) setDeltaMovement(move.x(), move.y(), move.z());
         }
         if (engine.combat() != null) {
             var next = engine.phase((double)getHealth() / getMaxHealth());
@@ -91,15 +114,61 @@ public final class StudioMob extends TamableAnimal {
     @Override public boolean causeFallDamage(double distance, float multiplier, DamageSource source) {
         return spec().engine().fallDamage() && super.causeFallDamage(distance, multiplier, source);
     }
-    @Override public void handleDamageEvent(DamageSource source) {
-        super.handleDamageEvent(source);
-        controller.react("hurt", tickCount);
+    private boolean hold() {
+        return !isInWater() && !isPassenger() && (spec().engine().hopOnly() || controller.events.paused(tickCount));
+    }
+    @Override public void travel(Vec3 input) { super.travel(hold() ? Vec3.ZERO : input); }
+    @Override public void jumpFromGround() { if (!hold()) super.jumpFromGround(); }
+    @Override public boolean shouldTryTeleportToOwner() {
+        return !spec().engine().hopOnly() && super.shouldTryTeleportToOwner();
+    }
+    private void effects(ServerLevel level) {
+        controller.events.drain(tickCount, a -> {
+            if (a.type().equals("sound")) {
+                playSound(switch (a.value()) {
+                    case "pop" -> SoundEvents.ITEM_PICKUP;
+                    case "jump" -> SoundEvents.RABBIT_JUMP;
+                    default -> SoundEvents.AMETHYST_BLOCK_CHIME;
+                }, .7f, 1);
+            } else {
+                var particle = switch (a.value()) {
+                    case "snow" -> ParticleTypes.SNOWFLAKE;
+                    case "heart" -> ParticleTypes.HEART;
+                    case "smoke" -> ParticleTypes.SMOKE;
+                    default -> ParticleTypes.CLOUD;
+                };
+                level.sendParticles(particle, getX(), getY() + .2, getZ(), 8, .25, .1, .25, .02);
+            }
+        });
+    }
+    @Override public boolean doHurtTarget(ServerLevel level, Entity target) {
+        controller.events.fire("attack", tickCount);
+        boolean hit = super.doHurtTarget(level, target);
+        controller.events.fire(hit ? "hit" : "miss", tickCount);
+        return hit;
+    }
+    @Override public boolean hurtServer(ServerLevel level, DamageSource source, float amount) {
+        boolean hurt = super.hurtServer(level, source, amount);
+        if (hurt && isAlive()) controller.events.fire("hurt", tickCount);
+        return hurt;
+    }
+    @Override public void die(DamageSource source) {
+        if (level() instanceof ServerLevel server) {
+            controller.events.fire("death", tickCount);
+            effects(server);
+        }
+        super.die(source);
     }
     @Override public void tick() {
         super.tick();
+        // Include the one-shot clock so late trackers don't start from frame zero.
         if (level().isClientSide()) {
-            if (!swinging && isSwinging()) controller.react("attack", tickCount);
-            swinging = isSwinging();
+            int packed = entityData.get(ACTION);
+            controller.sync(packed >>> 12, packed & 4095, tickCount);
+        } else {
+            if (isDeadOrDying() && level() instanceof ServerLevel server) effects(server);
+            var state = controller.state(tickCount, isInSittingPose(), !onGround(), 0, (double)getHealth() / getMaxHealth());
+            entityData.set(ACTION, (state.action() << 12) | state.elapsed());
         }
     }
     public CreatureEngine.Playback playback(float delta, float speed) {
@@ -135,15 +204,23 @@ public final class StudioMob extends TamableAnimal {
             if (!level().isClientSide()) {
                 stack.consume(1, player);
                 tame(player);
+                controller.events.fire("tamed", tickCount);
                 setTarget(null);
             }
             return InteractionResult.SUCCESS;
         }
         if (isOwnedBy(player) && stack.isEmpty()) {
-            if (!level().isClientSide()) setOrderedToSit(!isOrderedToSit());
+            if (!level().isClientSide()) {
+                boolean pet = player.isShiftKeyDown() && spec().handles("petted");
+                if (!pet) setOrderedToSit(!isOrderedToSit());
+                controller.events.fire(pet ? "petted" : "commanded", tickCount);
+            }
             return InteractionResult.SUCCESS;
         }
-        return super.mobInteract(player, hand);
+        boolean food = isFood(stack);
+        var result = super.mobInteract(player, hand);
+        if (!level().isClientSide() && food && result.consumesAction()) controller.events.fire("fed", tickCount);
+        return result;
     }
     @Override protected void dropCustomDeathLoot(ServerLevel level, net.minecraft.world.damagesource.DamageSource source, boolean recentlyHit) {
         super.dropCustomDeathLoot(level, source, recentlyHit);

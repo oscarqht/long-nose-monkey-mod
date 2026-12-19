@@ -33,6 +33,7 @@ function bedrock(
   r: Files,
   b: Files,
   offsets: ReturnType<typeof surfaceOffsets>,
+  geyser: boolean,
 ) {
   const { id, parts, breed, tame, temperament } = c,
     identifier = "studio:" + id,
@@ -55,15 +56,36 @@ function bedrock(
     walk: `${ground} && query.modified_move_speed > 0.02${walking}`,
     idle: `${ground} && query.modified_move_speed <= 0.02`,
   };
+  const property = (name: string) => `query.property('studio:${name}')`;
+  const movement = property("movement_state");
+  const action = property("action");
+  if (geyser) {
+    conditions.sit = `${movement} == 3`;
+    conditions.airborne = `${property("airborne")} && ${movement} == 4`;
+    conditions.run = `${movement} == 2`;
+    conditions.walk = clips.some((a) => a.trigger === "run")
+      ? `${movement} == 1`
+      : `(${movement} == 1 || ${movement} == 2)`;
+    conditions.idle =
+      c.engine?.movement?.type === "hop_only" &&
+      !clips.some((a) => a.trigger === "airborne")
+        ? `(${movement} == 0 || ${movement} == 4)`
+        : `${movement} == 0`;
+  }
   const { pivots, legs, drop } = rig(parts);
   const stride = `math.sin(query.life_time * ${((7 * 180) / Math.PI) * c.tempo})`;
   const wave = `${stride} * ${c.swing}`;
-  const fast = "math.clamp((query.modified_move_speed - 0.5) * 2, 0, 1)";
-  const height = `query.is_sitting ? ${-drop} : (query.modified_move_speed > 0.02 ? (0.28 + 0.2 * ${fast}) * ${stride} * ${stride} : 0.08 * math.sin(query.life_time * ${((2 * 180) / Math.PI) * c.tempo}))`;
+  const moving = geyser
+    ? `(${movement} == 1 || ${movement} == 2)`
+    : "query.modified_move_speed > 0.02";
+  const fast = geyser
+    ? `(${movement} == 2)`
+    : "math.clamp((query.modified_move_speed - 0.5) * 2, 0, 1)";
+  const height = `${conditions.sit} ? ${-drop} : (${moving} ? (0.28 + 0.2 * ${fast}) * ${stride} * ${stride} : 0.08 * math.sin(query.life_time * ${((2 * 180) / Math.PI) * c.tempo}))`;
   function legRotation(id: string) {
     const leg = legs.get(id);
     return leg
-      ? `query.is_sitting ? ${-leg.tuck} : (query.modified_move_speed > 0.02 ? ${-leg.stride} * ${stride} * math.min(85, ${c.swing} * (1 + 0.3 * ${fast})) : 0)`
+      ? `${conditions.sit} ? ${-leg.tuck} : (${moving} ? ${-leg.stride} * ${stride} * math.min(85, ${c.swing} * (1 + 0.3 * ${fast})) : 0)`
       : 0;
   }
   const preset = Object.fromEntries(
@@ -85,7 +107,7 @@ function bedrock(
   );
   const custom: Record<string, unknown> = {};
   const aliases: Record<string, string> = { move: animation };
-  for (const clip of clips) {
+  for (const clip of geyser ? (c.animations ?? []) : clips) {
     const key = animation + "." + clip.trigger;
     aliases[clip.trigger] = key;
     const duration = +(clip.seconds / c.tempo).toFixed(5);
@@ -129,14 +151,58 @@ function bedrock(
         ]),
       );
     }
-    custom[key] = { loop: true, animation_length: duration, bones: channels };
+    custom[key] = {
+      loop: !reaction(clip.trigger),
+      animation_length: duration,
+      ...(reaction(clip.trigger)
+        ? { anim_time_update: `${property("action_ticks")} / 20.0` }
+        : {}),
+      bones: channels,
+    };
   }
-  const animate = clips.length
+  let animate = clips.length
     ? [
         { move: clips.map((a) => `!(${conditions[a.trigger]})`).join(" && ") },
         ...clips.map((a) => ({ [a.trigger]: conditions[a.trigger] })),
       ]
     : ["move"];
+  if (geyser && c.animations?.some((clip) => reaction(clip.trigger))) {
+    // Alternating states restart even identical one-shots. Paper decides when to interrupt,
+    // advance or return to locomotion; late viewers sample the current server tick.
+    const sequence = property("action_sequence");
+    const actions = c.animations.flatMap((clip, i) =>
+      reaction(clip.trigger)
+        ? [{ [clip.trigger]: `${action} == ${i + 1}` }]
+        : [],
+    );
+    const playing = (other: string) => ({
+      on_entry: [`variable.studio_sequence = ${sequence};`],
+      animations: actions,
+      transitions: [
+        { default: `${action} == 0` },
+        { [other]: `${sequence} != variable.studio_sequence` },
+      ],
+    });
+    const key = `controller.animation.studio.${id}`;
+    r[`animation_controllers/${id}.json`] = json({
+      format_version: "1.10.0",
+      animation_controllers: {
+        [key]: {
+          initial_state: "default",
+          states: {
+            default: {
+              animations: animate,
+              transitions: [{ first: `${action} != 0` }],
+            },
+            first: playing("second"),
+            second: playing("first"),
+          },
+        },
+      },
+    });
+    aliases.playback = key;
+    animate = ["playback"];
+  }
   const bones = parts.map((p) => {
     const [x, y, z] = pivots.get(p.id)!;
     const pivot = [x, y, -z];
@@ -470,7 +536,7 @@ export function bundle(
       `assets/studio/textures/${target === "Paper" ? "item" : "entity"}/${id}.png`
     ] = r[`textures/entity/${id}.png`] = texture;
     const offsets = surfaceOffsets(c.parts);
-    bedrock(c, r, b, offsets);
+    bedrock(c, r, b, offsets, target === "Paper");
     if (target === "Paper") {
       // Rigid descendants share their closest animated ancestor's display.
       const groups = new Map<string, Creature["parts"]>([[id, c.parts]]);

@@ -1,4 +1,11 @@
-import { engine, triggers, sampleTrack, visualMovementHop } from "./engine";
+import {
+  engine,
+  triggers,
+  trigger,
+  events,
+  sampleTrack,
+  visualMovementHop,
+} from "./engine";
 import { z } from "zod";
 const num = (a: number, b: number) => z.number().min(a).max(b);
 const vec = (v: z.ZodNumber) => z.tuple([v, v, v]);
@@ -72,14 +79,14 @@ const track = z
 const clip = z
   .strictObject({
     name: z.string().trim().min(1).max(32),
-    trigger: z.enum(triggers),
+    trigger,
     overlay: z.boolean().optional(),
     seconds: num(0.4, 12),
     hopHeight: num(0, 64).optional(),
     tracks: z.array(track).max(12),
   })
   .refine((a) => a.tracks.length > 0 || !!a.hopHeight, "Add a track or a hop");
-const animations = z.array(clip).max(triggers.length);
+const animations = z.array(clip).max(32);
 export type Clip = z.infer<typeof clip>;
 // One parabolic hop per loop, in model pixels above the rest pose.
 export function sampleHop(clip: Clip, phase: number) {
@@ -94,8 +101,10 @@ export function sampleRotation(
   return sampleTrack({ part: "", frames }, phase).rotation;
 }
 export const animationPrompt = `Only claim supported features. For animation or engine edits return {"message":"brief changes and limitations","animations":[{"name":"Curious tilt","trigger":"idle","seconds":2,"overlay":true,"tracks":[{"part":"head","frames":[[0,0,0],[0,0,25],[0,0,-25]]}]}]} or {"message":"Physical hop","engine":{"movement":{"type":"hop","jumpHeight":2.5,"hopInterval":0.8}}}. Include only changed sections, each in full including unchanged entries. [] clears clips; {} resets engine. For combined model edits put both inside creature.
-One named clip per trigger: ${triggers.join(", ")}. Sit requires taming. Run falls back to walk. Attack and hurt play once on Java only, not Geyser or Bedrock; they do not cause damage. Others loop. Seconds 0.4-12 at tempo 1. Use overlay:true to retain preset motion on untracked parts; otherwise replaces pose. 1-12 distinct existing part tracks, 1-16 local integer XYZ degree frames (-180..180) about joints. Place adjoining parts touching or overlapping, parent paws to legs. One frame holds. Default evenly spaced linear loop returning to frame 0; optional interpolation:"step", times:[0,0.2,0.8] normalized strictly increasing 0..0.999. Root track alone allows offsets (XYZ model pixels -64..64) and scales (uniform 0.25..4); all arrays match frame count.
-For actual hops while moving use engine.movement={"type":"hop","jumpHeight":2.5,"hopInterval":0.8}, height 0.25-4 blocks, minimum interval 0.2-10 seconds, native navigation between jumps. Remove walk/run/airborne hopHeight when doing this. Bedrock timing/height approximate. Only for visual hops use clip hopHeight (0..64 model pixels, 16/block at scale 1, allows tracks:[]); this does NOT move collision. Other optional engine sections: physics:{fallDamage:false}, combat:{damage:6} (0..100 melee; Passive does not attack), behavior:{followOwner:true,wander:false}, phases:[{belowHealth:0.3,speed:0.4,damage:9}] (requires combat; up to 4 descending thresholds 0.01..0.99; Fabric and Paper server only). Paper uses a hidden wolf for collision and navigation. No flight AI, projectiles, scripts, bespoke actions or other mechanics. Explain unsupported requests instead of inventing fields.`;
+One named clip per trigger: ${triggers.join(", ")}. Sit requires taming. Run falls back to walk. The five poses idle/walk/sit/run/airborne loop. All other triggers are one-shot events on Fabric and Paper (including Geyser), not standalone Bedrock. Clips alone never cause damage. Up to 32 clips, including custom_name triggers.
+For exclusive hopping use movement {"type":"hop_only","jumpHeight":3,"hopInterval":1,"distance":2,"preparation":0.15,"recovery":0.2,"airSteering":0,"avoidObstacles":true}. Distance .25-6 blocks, preparation 0-3s, recovery 0-5s, steering 0-1, obstacle check for overhead clearance. Author prepare, airborne and landing clips; no visual walk lift. Standalone Bedrock approximates jumping, not exclusive motion.
+engine.events is a list of up to 32 unique rules. Example [{"on":"landing","actions":[{"type":"particle","value":"snow"},{"type":"action","value":"custom_cheer"}]},{"on":"custom_cheer","cooldown":20,"actions":[{"type":"sound","value":"chime","delay":2}]}]. Built-ins: ${events.join(", ")}. low_health below 30%, petted = sneak empty-hand owner interaction. Matching clips play automatically. Up to 8 steps per rule: particle snow/heart/smoke/cloud, sound jump/chime/pop, animation value = existing event clip trigger, hop (uses the current route or jumps in place), pause with ticks 1-200, action value = defined custom_[a-z][a-z0-9_]{0,23} rule (no nested calls). Optional delay 0-200 ticks from event, cooldown 0-1200 ticks on rule. 20 ticks/sec. No event rules on standalone Bedrock. Seconds 0.4-12 at tempo 1. Use overlay:true to retain preset motion on untracked parts; otherwise replaces pose. 1-12 distinct existing part tracks, 1-16 local integer XYZ degree frames (-180..180) about joints. Place adjoining parts touching or overlapping, parent paws to legs. One frame holds. Default evenly spaced linear loop returning to frame 0; optional interpolation:"step", times:[0,0.2,0.8] normalized strictly increasing 0..0.999. Root track alone allows offsets (XYZ model pixels -64..64) and scales (uniform 0.25..4); all arrays match frame count.
+For walking between physical hops use engine.movement={"type":"hop","jumpHeight":2.5,"hopInterval":0.8}, height 0.25-4 blocks, minimum interval 0.2-10 seconds, native navigation between jumps. Remove walk/run/airborne hopHeight when doing this. Bedrock timing/height approximate. Only for visual hops use clip hopHeight (0..64 model pixels, 16/block at scale 1, allows tracks:[]); this does NOT move collision. Other optional engine sections: physics:{fallDamage:false}, combat:{damage:6} (0..100 melee; Passive does not attack), behavior:{followOwner:true,wander:false}, phases:[{belowHealth:0.3,speed:0.4,damage:9}] (requires combat; up to 4 descending thresholds 0.01..0.99; Fabric and Paper server only). Paper uses a hidden wolf for collision and navigation. No flight AI, projectiles, scripts, arbitrary commands or other mechanics. Explain unsupported requests instead of inventing fields.`;
 export const creature = z
   .strictObject({
     id,
@@ -153,6 +162,13 @@ export const creature = z
   .refine((c) => {
     const clips = c.animations ?? [];
     return (
+      (c.engine?.events ?? []).every((r) =>
+        r.actions.every(
+          (a) =>
+            a.type !== "animation" ||
+            clips.some((clip) => clip.trigger === a.value),
+        ),
+      ) &&
       new Set(clips.map((a) => a.trigger)).size === clips.length &&
       clips.every(
         (a) =>

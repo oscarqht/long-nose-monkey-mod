@@ -1,3 +1,4 @@
+import EventFields from "./event-fields";
 import { convertVisualHops } from "../src/engine";
 import type { Creature } from "../src/model";
 
@@ -72,15 +73,23 @@ export default function EngineFields({
           onChange={(e) =>
             change({
               movement:
-                e.target.value === "hop"
-                  ? { type: "hop", jumpHeight: 2.5, hopInterval: 0.8 }
-                  : undefined,
+                e.target.value === "walk"
+                  ? undefined
+                  : {
+                      jumpHeight: 2.5,
+                      hopInterval: 0.8,
+                      ...movement,
+                      type: e.target.value === "hop_only" ? "hop_only" : "hop",
+                    },
             })
           }
         >
           <option value="walk">Walk</option>
           <option value="hop" disabled={!!conversion}>
-            Physical hop
+            Walk + hop
+          </option>
+          <option value="hop_only" disabled={!!conversion}>
+            Hop only
           </option>
         </select>
       </label>
@@ -113,8 +122,56 @@ export default function EngineFields({
                 change({ movement: { ...movement, hopInterval } }),
             )}
           </div>
+          {movement.type === "hop_only" && (
+            <>
+              <div className="row">
+                {value(
+                  "Distance (blocks)",
+                  movement.distance ?? 2,
+                  0.25,
+                  6,
+                  (distance) => change({ movement: { ...movement, distance } }),
+                )}
+                {value(
+                  "Air steering",
+                  movement.airSteering ?? 0,
+                  0,
+                  1,
+                  (airSteering) =>
+                    change({ movement: { ...movement, airSteering } }),
+                )}
+              </div>
+              <div className="row">
+                {value(
+                  "Prepare (s)",
+                  movement.preparation ?? 0.15,
+                  0,
+                  3,
+                  (preparation) =>
+                    change({ movement: { ...movement, preparation } }),
+                )}
+                {value(
+                  "Recovery (s)",
+                  movement.recovery ?? 0.2,
+                  0,
+                  5,
+                  (recovery) => change({ movement: { ...movement, recovery } }),
+                )}
+              </div>
+              {toggle(
+                "Check overhead clearance",
+                movement.avoidObstacles,
+                (avoidObstacles) =>
+                  change({ movement: { ...movement, avoidObstacles } }),
+              )}
+              <small>
+                Forward movement happens in the air. Steering ranges from 0
+                (fixed) to 1 (follow path).
+              </small>
+            </>
+          )}
           <small>
-            Preview with Walk. Hops require a path and ground contact. The
+            Preview with Walk. Automatic hops need a path and solid ground. The
             interval is a minimum.
           </small>
         </>
@@ -189,6 +246,7 @@ export default function EngineFields({
           )}
         </>
       )}
+      <EventFields key={c.id} c={c} save={(events) => change({ events })} />
       {c.engine && (
         <button onClick={() => edit({ engine: undefined })}>
           Reset engine settings

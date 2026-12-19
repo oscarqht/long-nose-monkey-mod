@@ -1,6 +1,8 @@
 package com.longnosemonkey;
 
 import com.google.gson.Gson;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.*;
@@ -16,6 +18,9 @@ public record CreaturePack(int version, List<Spec> creatures) {
         public Spec {
             if (engine == null) engine = CreatureEngine.DEFAULT;
             if (animations == null) animations = List.of(); // original v1 packs
+        }
+        public boolean handles(String name) {
+            return clip(name) != null || engine.events().stream().anyMatch(r -> r.on().equals(name));
         }
         public Clip clip(boolean sitting, boolean moving) {
             return clip(sitting ? "sit" : moving ? "walk" : "idle");
@@ -91,11 +96,50 @@ public record CreaturePack(int version, List<Spec> creatures) {
         if (!ok) throw new IllegalArgumentException("Invalid Creature Studio pack");
     }
 
+    // Gson otherwise silently accepts unknown steps, string booleans and numeric strings.
+    // Keep the original v1 pack envelope permissive; check the new data-only fields here.
+    private static void validateEngineFields(JsonObject engine) {
+        if (engine.has("movement")) {
+            var movement = engine.getAsJsonObject("movement");
+            for (var entry : movement.entrySet()) {
+                var value = entry.getValue().getAsJsonPrimitive();
+                check(switch (entry.getKey()) {
+                    case "type" -> value.isString();
+                    case "avoidObstacles" -> value.isBoolean();
+                    case "jumpHeight", "hopInterval", "distance", "preparation", "recovery", "airSteering" -> value.isNumber();
+                    default -> false;
+                });
+            }
+        }
+        if (!engine.has("events")) return;
+        for (var item : engine.getAsJsonArray("events")) {
+            var rule = item.getAsJsonObject();
+            check(Set.of("on", "actions", "cooldown").containsAll(rule.keySet()));
+            if (rule.has("cooldown")) check(rule.getAsJsonPrimitive("cooldown").isNumber());
+            for (var step : rule.getAsJsonArray("actions")) {
+                var action = step.getAsJsonObject();
+                var fields = switch (action.get("type").getAsString()) {
+                    case "pause" -> Set.of("type", "delay", "ticks");
+                    case "hop" -> Set.of("type", "delay");
+                    default -> Set.of("type", "delay", "value");
+                };
+                check(fields.containsAll(action.keySet()));
+                if (action.has("delay")) check(action.getAsJsonPrimitive("delay").isNumber());
+                if (action.has("ticks")) check(action.getAsJsonPrimitive("ticks").isNumber());
+            }
+        }
+    }
+
     public static List<Spec> load(Path path) {
         if (!Files.exists(path)) return List.of();
         try {
             check(Files.size(path) < 1_000_000);
-            var pack = new Gson().fromJson(Files.readString(path), CreaturePack.class);
+            var data = JsonParser.parseString(Files.readString(path)).getAsJsonObject();
+            for (var item : data.getAsJsonArray("creatures")) {
+                var engine = item.getAsJsonObject().get("engine");
+                if (engine != null && !engine.isJsonNull()) validateEngineFields(engine.getAsJsonObject());
+            }
+            var pack = new Gson().fromJson(data, CreaturePack.class);
             check(pack.version == 1 && !pack.creatures.isEmpty() && pack.creatures.size() <= 16);
             var ids = new HashSet<String>();
             var foods = Set.of("none","apple","carrot","wheat","melon_slice","sweet_berries","bone");
@@ -120,8 +164,10 @@ public record CreaturePack(int version, List<Spec> creatures) {
                     for (int d : p.size) check(d >= 1 && d <= 24);
                 }
                 Set<String> triggers = new HashSet<>();
+                check(s.animations.size() <= 32);
                 for (Clip clip : s.animations) {
-                    check(Set.of("idle", "walk", "sit", "run", "airborne", "attack", "hurt").contains(clip.trigger) && triggers.add(clip.trigger));
+                    check((Set.of("idle", "walk", "sit", "run", "airborne").contains(clip.trigger)
+                        || CreatureEvents.trigger(clip.trigger)) && triggers.add(clip.trigger));
                     check(!clip.trigger.equals("sit") || !s.tame.equals("none"));
                     check(!clip.name.isBlank() && clip.name.length() <= 32 && clip.seconds >= .4f && clip.seconds <= 12);
                     check(clip.hopHeight >= 0 && clip.hopHeight <= 64);
@@ -137,6 +183,7 @@ public record CreaturePack(int version, List<Spec> creatures) {
                         }
                     }
                 }
+                CreatureEvents.validate(s.engine.events(), triggers);
             }
             return pack.creatures;
         } catch (Exception e) {
