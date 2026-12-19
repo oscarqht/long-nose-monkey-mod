@@ -1,3 +1,4 @@
+import { rig } from "./rig";
 import { uuidV4 } from "./uuid";
 import { strToU8, strFromU8, unzipSync, zipSync } from "fflate";
 import { encode } from "fast-png";
@@ -69,15 +70,17 @@ function bedrock(
         ...clips.map((a) => ({ [a.trigger]: conditions[a.trigger] })),
       ]
     : ["move"];
+  const { pivots, legs, drop } = rig(parts);
   const bones = parts.map((p) => {
-    const pivot = [p.at[0], p.at[1], -p.at[2]];
+    const [x, y, z] = pivots.get(p.id)!;
+    const pivot = [x, y, -z];
     return {
       name: p.id,
       parent: p.parent ?? undefined,
       pivot,
       cubes: [
         {
-          origin: pivot.map((x, i) => x - p.size[i] / 2),
+          origin: [p.at[0], p.at[1], -p.at[2]].map((x, i) => x - p.size[i] / 2),
           size: p.size,
           inflate: offsets.get(p),
           uv: [0, p.color * 64],
@@ -126,7 +129,16 @@ function bedrock(
       },
     },
   });
-  const wave = `math.sin(query.life_time * ${400 * c.tempo}) * ${c.swing}`;
+  const stride = `math.sin(query.life_time * ${((7 * 180) / Math.PI) * c.tempo})`;
+  const wave = `${stride} * ${c.swing}`;
+  const fast = "math.clamp((query.modified_move_speed - 0.5) * 2, 0, 1)";
+  const height = `query.is_sitting ? ${-drop} : (query.modified_move_speed > 0.02 ? (0.28 + 0.2 * ${fast}) * ${stride} * ${stride} : 0.08 * math.sin(query.life_time * ${((2 * 180) / Math.PI) * c.tempo}))`;
+  function legRotation(id: string) {
+    const leg = legs.get(id);
+    return leg
+      ? `query.is_sitting ? ${-leg.tuck} : (query.modified_move_speed > 0.02 ? ${-leg.stride} * ${stride} * math.min(85, ${c.swing} * (1 + 0.3 * ${fast})) : 0)`
+      : 0;
+  }
   r[`animations/${id}.json`] = json({
     format_version: "1.8.0",
     animations: {
@@ -137,10 +149,9 @@ function bedrock(
           parts.map((p) => [
             p.id,
             {
+              position: p.parent ? undefined : [0, height, 0],
               rotation: [
-                p.motion === "leg"
-                  ? `query.is_sitting ? 65 : ${wave} * ${Math.sign(p.at[0] * p.at[2])} * query.modified_move_speed`
-                  : 0,
+                legRotation(p.id),
                 p.motion === "head"
                   ? "query.target_y_rotation"
                   : p.motion === "tail"
@@ -410,14 +421,14 @@ export function bundle(
     if (target === "Paper") {
       // Rigid descendants share their closest animated ancestor's display.
       const groups = new Map<string, Creature["parts"]>([[id, c.parts]]);
-      if (c.animations?.length) {
+      {
         const moving = new Set(
-          c.animations.flatMap((a) => a.tracks.map((t) => t.part)),
+          (c.animations ?? []).flatMap((a) => a.tracks.map((t) => t.part)),
         );
         const owners = new Map<string, string>();
         for (const part of c.parts) {
           const owner =
-            !part.parent || moving.has(part.id)
+            !part.parent || part.motion !== "fixed" || moving.has(part.id)
               ? part.id
               : owners.get(part.parent)!;
           owners.set(part.id, owner);

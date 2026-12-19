@@ -2,6 +2,7 @@ package com.longnosemonkey.paper;
 
 import com.destroystokyo.paper.event.entity.EntityAddToWorldEvent;
 import com.destroystokyo.paper.event.entity.EntityRemoveFromWorldEvent;
+import com.longnosemonkey.CreatureRig;
 import com.longnosemonkey.CreaturePack;
 import com.longnosemonkey.CreaturePack.Spec;
 import io.papermc.paper.event.player.PrePlayerAttackEntityEvent;
@@ -16,7 +17,6 @@ import org.bukkit.event.player.*;
 import org.bukkit.inventory.*;
 import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.plugin.java.JavaPlugin;
-import org.joml.Matrix4f;
 
 final class StudioService implements Listener {
     private final JavaPlugin plugin;
@@ -26,7 +26,7 @@ final class StudioService implements Listener {
     private final Map<UUID, Rig> rigs = new HashMap<>();
     private final Map<UUID, Wolf> targets = new HashMap<>();
     private Viewers viewers;
-    private record Rig(Wolf wolf, Map<String, ItemDisplay> displays, Interaction hit) { }
+    private record Rig(Wolf wolf, Map<String, ItemDisplay> displays, Interaction hit, CreatureRig joints) { }
 
     StudioService(JavaPlugin plugin) {
         this.plugin = plugin;
@@ -81,13 +81,14 @@ final class StudioService implements Listener {
         species.put(w.getUniqueId(), s.id());
         var displays = new LinkedHashMap<String, ItemDisplay>();
         for (var part : s.parts()) {
-            if (part.parent() != null && s.animations().stream().noneMatch(c -> c.track(part.id()) != null)) continue;
-            String model = s.animations().isEmpty() ? s.id() : s.id() + "/" + part.id();
+            if (part.parent() != null && part.motion().equals("fixed") && s.animations().stream().noneMatch(c -> c.track(part.id()) != null)) continue;
+            String model = s.id() + "/" + part.id();
             var display = w.getWorld().spawn(w.getLocation(), ItemDisplay.class, d -> {
                 d.setPersistent(false);
                 d.setVisibleByDefault(false);
                 d.setTeleportDuration(2);
-                d.setInterpolationDuration(2);
+                // World-space display interpolation cuts across the joint arc.
+                d.setInterpolationDuration(0);
                 d.setItemDisplayTransform(ItemDisplay.ItemDisplayTransform.NONE);
                 ItemStack item = new ItemStack(Material.PAPER);
                 item.editMeta(meta -> meta.setItemModel(new NamespacedKey("studio", model)));
@@ -100,7 +101,7 @@ final class StudioService implements Listener {
             h.setPersistent(false);
             h.setResponsive(true);
         });
-        var rig = new Rig(w, displays, hit);
+        var rig = new Rig(w, displays, hit, new CreatureRig(s));
         rigs.put(w.getUniqueId(), rig);
         targets.put(hit.getUniqueId(), w);
         Bukkit.getOnlinePlayers().forEach(p -> show(p, rig));
@@ -130,13 +131,13 @@ final class StudioService implements Listener {
                 r.hit.setInteractionHeight(s.worldHeight()*age);
             }
             var clip = s.clip(w.isSitting(), dx*dx + dz*dz > .0004);
-            var poses = clip == null ? null : StudioPose.transforms(s, clip, w.getTicksLived(), scale);
+            var poses = StudioPose.transforms(s, r.joints, clip, w.getTicksLived(), scale,
+                    w.isSitting(), (float)Math.hypot(dx, dz)*2);
             for (var entry : r.displays.entrySet()) {
                 ItemDisplay display = entry.getValue();
                 display.teleport(loc);
-                var matrix = poses == null ? new Matrix4f().scale(4*scale) : poses.get(entry.getKey());
+                var matrix = poses.get(entry.getKey());
                 display.setTransformationMatrix(matrix);
-                display.setInterpolationDelay(0);
             }
             if (s.temperament().equals("Hostile") && !w.isTamed() && w.getTarget()==null) {
                 for (Player p : loc.getNearbyPlayers(12)) if (p.getGameMode()==GameMode.SURVIVAL) { w.setTarget(p); break; }

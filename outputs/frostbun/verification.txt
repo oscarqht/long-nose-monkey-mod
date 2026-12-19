@@ -1,0 +1,107 @@
+Connected limb verification | Studio and Minecraft
+
+Studio View rendered offline in Chromium with the actual Three.js component.
+Representative short-legged model based on sample(1), not the original saved Frostbun.
+Body and non-leg parts raised by 2, legs 3 x 6 x 2 at y=3, no paws.
+Walk/Sit/Idle images: same side view, baseline vs new renderer. Idle is a 90 degree held clip.
+gait.mp4: 34 degree swing, walk > fast walk > sit > idle > walk, 24 fps.
+motion.mp4: 72 degree swing, walk > fast walk > sit > custom idle, 24 fps.
+Silhouette check: source PNGs, y >= 380, red channel < 176, 8-connected components >200 pixels not touching crop top. A projection check, not proof for every camera.
+
+
+Frame checks
+beforeIdle.png isolated areas (pixels): [ 3144, 3152 ]
+beforeSit.png isolated areas (pixels): [ 3230, 3572 ]
+beforeWalk.png isolated areas (pixels): [ 3983, 4125 ]
+Extreme swing 0 frames with isolated areas out of 216
+Normal gait 0 frames with isolated areas out of 336
+
+SAMPLES=1 npm test
+> test
+> tsx --test test.ts
+(node:2862) [THREE_CJS_DEPRECATED] DeprecationWarning: `require("three")` is deprecated and will be removed.
+Replace `const THREE = require("three")` with `import * as THREE from "three"`.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+✔ reject duplicate IDs, broken hierarchy, executable fields and invalid bounds (3.81675ms)
+✔ correct an out-of-bounds tall creature without relaxing validation (3.157958ms)
+✔ failed correction preserves the last creature and never retries transport errors (1.724833ms)
+✔ split UTF8 and incomplete stream (0.890625ms)
+✔ Bedrock multi-creature roundtrip (122.257417ms)
+✔ Fabric multi-creature roundtrip (75.086292ms)
+✔ Paper multi-creature roundtrip (96.144917ms)
+✔ pose patches preserve non-animation data and reject invalid tracks (2.91925ms)
+✔ state driven Bedrock and Geyser clips and Paper rigid child groups (96.819834ms)
+✔ Bedrock manifests use distinct v4 IDs without crypto.randomUUID (15.7425ms)
+✔ Fabric JAR contains the mod entrypoints, embedded pack and named spawn eggs (63.714292ms)
+✔ separate ear and paw surfaces without moving pivots or touching neighbors (0.588834ms)
+✔ resize patches preserve the rig and propagate to every export (164.177083ms)
+✔ shared packs: empty lifecycle, validation, atomic conflict rollback and isolated export (58.451583ms)
+✔ seal generation: interrupted save, stale revision and reload after lost acknowledgement (8.255417ms)
+✔ generation commits after disconnect and preserves concurrent changes (43.653167ms)
+✔ flush leg contact survives full multi-axis loops without changing rest data (2.978625ms)
+✔ Paper presets split limbs even without custom clips and keep paws rigid (21.907834ms)
+ℹ tests 18
+ℹ suites 0
+ℹ pass 18
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1077.323167
+
+npm run check (exit 0)
+> check
+> tsc --noEmit
+
+npm run build (exit 0)
+✓ Compiled successfully in 3.6s
+  Finished TypeScript in 357ms ...
+  Generating static pages using 6 workers (0/5) ...
+  Generating static pages using 6 workers (1/5) 
+  Generating static pages using 6 workers (2/5) 
+  Generating static pages using 6 workers (3/5) 
+✓ Generating static pages using 6 workers (5/5) in 123ms
+
+Gradle Paper test build
+MonkeyRulesTest > walkAnimationMatchesVanilla() PASSED
+MonkeyRulesTest > skittishness() PASSED
+MonkeyRulesTest > foods() PASSED
+MonkeyRulesTest > babiesAndOwnership() PASSED
+MonkeyRulesTest > dyesAndCollarState() PASSED
+StudioPackTest > jointsStayTogetherAcrossStatesAndCustomCycles() PASSED
+StudioPackTest > missingPackIsOptional() PASSED
+StudioPackTest > customPoseRotatesAboutCenterAndCarriesChildren() PASSED
+StudioPackTest > validatesBeforeRegistration() PASSED
+MonkeyModelTest > sittingLowersTheBodyAndWalkingSwingsLegs() PASSED
+MonkeyModelTest > displayMatrixCompensatesItemDisplayRotation() PASSED
+MonkeyModelTest > noseFacesTheBodyYaw() PASSED
+MonkeyModelTest > bedrockPivotsAreAbsolute() PASSED
+MonkeyModelTest > feetTouchTheGroundAndHeadIsOnTop() PASSED
+PackGeneratorTest > bedrockGeometryUsesVanillaAxisConventions() PASSED
+PackGeneratorTest > mirroredLimbsUseMirroredUvs() PASSED
+PackGeneratorTest > javaPackHasEveryPartModelWithValidUvs() PASSED
+PackGeneratorTest > bedrockPackDefinesTheCustomEntity() PASSED
+PackGeneratorTest > zipsAreDeterministic() PASSED
+PackGeneratorTest > packServiceServesThePackWithItsSha1() PASSED
+BUILD SUCCESSFUL in 1s
+
+Gradle Fabric build compileGametestJava
+Calculating task graph as no cached configuration is available for tasks: build compileGametestJava
+> Task :compileClientJava
+> Task :compileGametestJava
+BUILD SUCCESSFUL in 7s
+
+Fabric runClientGameTest with split Fabric sample (51 passes including 10 Studio checks)
+[18:40:44] [Test thread/INFO] (longnosemonkey-test) PASS  Studio: Creative tab contains named egg for Mosswing
+[18:40:45] [Test thread/INFO] (longnosemonkey-test) PASS  Studio: right-click spawns Mosswing
+[18:40:45] [Test thread/INFO] (longnosemonkey-test) PASS  Studio: Creative tab contains named egg for Ember Fox
+[18:40:46] [Test thread/INFO] (longnosemonkey-test) PASS  Studio: right-click spawns Ember Fox
+[18:40:46] [Test thread/INFO] (longnosemonkey-test) PASS  Studio: Creative tab contains named egg for Frostfin
+[18:40:47] [Test thread/INFO] (longnosemonkey-test) PASS  Studio: right-click spawns Frostfin
+[18:40:48] [Test thread/INFO] (longnosemonkey-test) PASS  Studio: construct mosswing with configured health and same-species offspring
+[18:40:48] [Test thread/INFO] (longnosemonkey-test) PASS  Studio: adult and baby model keyframes for mosswing (3 clips)
+[18:40:48] [Test thread/INFO] (longnosemonkey-test) PASS  Studio: construct emberfox with configured health and same-species offspring
+[18:40:48] [Test thread/INFO] (longnosemonkey-test) PASS  Studio: construct frostfin with configured health and same-species offspring
+BUILD SUCCESSFUL in 1m 23s
+
+Archive integrity and git diff --check passed. Live Paper, Geyser and native Bedrock clients were not exercised. Fabric checks cover registration, spawning and sample keyframes, not visual contact throughout the gait.

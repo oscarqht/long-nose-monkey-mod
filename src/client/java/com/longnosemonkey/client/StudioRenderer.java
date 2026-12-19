@@ -1,5 +1,6 @@
 package com.longnosemonkey.client;
 
+import com.longnosemonkey.CreatureRig;
 import com.longnosemonkey.StudioMob;
 import com.longnosemonkey.CreaturePack.*;
 import java.util.*;
@@ -39,10 +40,10 @@ final class StudioRenderer extends AgeableMobRenderer<StudioMob, StudioRenderer.
         return aligned;
     }
 
-    private static ModelPart bake(Spec s, boolean baby) {
+    private static ModelPart bake(Spec s, boolean baby, CreatureRig rig) {
         var mesh = new MeshDefinition();
         var parents = new HashMap<String, PartDefinition>();
-        var centers = new HashMap<String, float[]>();
+        var pivots = new HashMap<String, float[]>();
         var offsets = new HashMap<Part, Float>();
         for (Part p : s.parts()) {
             float offset = 0;
@@ -50,13 +51,14 @@ final class StudioRenderer extends AgeableMobRenderer<StudioMob, StudioRenderer.
                 if (sharesFace(p, entry.getKey())) offset = Math.max(offset, entry.getValue() + 1f/64);
             }
             offsets.put(p, offset);
-            var a = p.at();
-            var base = centers.getOrDefault(p.parent(), new float[]{0,24,0});
+            var a = rig.pivot(p.id());
+            var center = p.at();
+            var base = pivots.getOrDefault(p.parent(), new float[]{0,24,0});
             var d = p.size();
-            var cube = CubeListBuilder.create().texOffs(0, 64*p.color()).addBox(-d[0]/2f,-d[1]/2f,-d[2]/2f,d[0],d[1],d[2], new CubeDeformation(offset));
+            var cube = CubeListBuilder.create().texOffs(0, 64*p.color()).addBox(a[0]-center[0]-d[0]/2f, a[1]-center[1]-d[1]/2f, a[2]-center[2]-d[2]/2f,d[0],d[1],d[2], new CubeDeformation(offset));
             var pose = PartPose.offset(base[0]-a[0],base[1]-a[1],base[2]-a[2]);
             parents.put(p.id(), parents.getOrDefault(p.parent(), mesh.getRoot()).addOrReplaceChild(p.id(), cube, pose));
-            centers.put(p.id(), a);
+            pivots.put(p.id(), a);
         }
         var layer = LayerDefinition.create(mesh, 256, 512);
         float scale = s.modelScale() * (baby ? .55f : 1f);
@@ -65,8 +67,11 @@ final class StudioRenderer extends AgeableMobRenderer<StudioMob, StudioRenderer.
     static final class Model extends EntityModel<State> {
         final Spec spec;
         final Map<String, ModelPart> nodes = new HashMap<>();
-        Model(Spec s, boolean baby) {
-            super(bake(s, baby));
+        final CreatureRig rig;
+        Model(Spec s, boolean baby) { this(s, baby, new CreatureRig(s)); }
+        private Model(Spec s, boolean baby, CreatureRig rig) {
+            super(bake(s, baby, rig));
+            this.rig = rig;
             spec = s;
             for (Part p : s.parts()) nodes.put(p.id(), nodes.getOrDefault(p.parent(), root()).getChild(p.id()));
         }
@@ -84,12 +89,14 @@ final class StudioRenderer extends AgeableMobRenderer<StudioMob, StudioRenderer.
                 }
                 return;
             }
+            var gait = rig.gait(t, spec.swing(), state.sitting, state.walkAnimationSpeed);
+            nodes.get(spec.parts().getFirst().id()).y -= gait.height();
             float wave = (float) Math.toRadians(spec.swing() * Math.sin(t*.35));
             for (Part p : spec.parts()) {
                 var node = nodes.get(p.id());
                 switch (p.motion()) {
                     case "head" -> node.yRot = (float)Math.toRadians(state.yRot);
-                    case "leg" -> node.xRot = state.sitting ? 1.2f : wave * state.walkAnimationSpeed * Math.signum(p.at()[0]*p.at()[2]);
+                    case "leg" -> node.xRot = rig.legAngle(p, gait);
                     case "tail" -> node.yRot = wave * .4f;
                     case "wing" -> node.zRot = wave * .25f * Math.signum(p.at()[0]);
                 }

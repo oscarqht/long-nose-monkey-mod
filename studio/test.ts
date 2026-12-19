@@ -1,3 +1,5 @@
+import { rig, joint } from "./src/rig";
+import { Euler, Vector3 } from "three";
 import { generationState, pendingGeneration } from "./src/packs";
 import { GET, POST } from "./app/api/packs/route";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -269,7 +271,20 @@ test("state driven Bedrock and Geyser clips and Paper rigid child groups", () =>
     const r = unzipSync(bytes),
       desc = json(r["entity/mosswing.entity.json"])["minecraft:client_entity"]
         .description;
+    const geometry = json(r["models/entity/mosswing.geo.json"])[
+      "minecraft:geometry"
+    ][0];
+    const hip = geometry.bones.find(
+      (b: { name: string }) => b.name === "left_front",
+    );
+    assert.deepEqual(hip.pivot, [3.55, 5.5, -5]);
+    assert.deepEqual(hip.cubes[0].origin, [1.6, 0, -7]);
     const clips = json(r["animations/mosswing.json"]).animations;
+    assert.match(
+      clips[desc.animations.move].bones.left_front.rotation[0],
+      /query.is_sitting/,
+    );
+    assert.ok(clips[desc.animations.move].bones.body.position);
     assert.equal(desc.scripts.animate.length, 4);
     assert.deepEqual(
       clips[desc.animations.idle].bones.head.rotation["0.50000"],
@@ -311,6 +326,7 @@ test("Fabric JAR contains the mod entrypoints, embedded pack and named spawn egg
   const bytes = fabricJar(readFileSync("public/Fabric-loader.jar"), creatures);
   const files = unzipSync(bytes),
     meta = json(files["fabric.mod.json"]);
+  assert.ok(files["com/longnosemonkey/CreatureRig.class"]);
   assert.equal(meta.id, "longnosemonkey");
   for (const entry of [...meta.entrypoints.main, ...meta.entrypoints.client])
     assert.ok(files[entry.replaceAll(".", "/") + ".class"]);
@@ -625,4 +641,63 @@ test("generation commits after disconnect and preserves concurrent changes", asy
   assert.equal(final.packs.length, 2);
   assert.equal(final.revisions[pack.id], receipt.revision);
   assert.equal(final.packs[1].creatures[0].name, name);
+});
+
+test("flush leg contact survives full multi-axis loops without changing rest data", () => {
+  for (const height of [2, 6, 15]) {
+    const c = sample(1),
+      body = c.parts[0],
+      leg = c.parts.find((p) => p.id === "left_front")!;
+    leg.size = [2, height, 2];
+    leg.at = [3, 4 - height / 2, 5];
+    const saved = JSON.stringify(c);
+    const { pivots, legs, drop } = rig(c.parts);
+    const hip = new Vector3(...pivots.get(leg.id)!);
+    assert.deepEqual(hip.toArray(), [3, 4.125, 5]);
+    assert.equal(legs.get(leg.id)!.stride, -legs.get("right_front")!.stride);
+    assert.equal(legs.get(leg.id)!.stride, legs.get("right_hind")!.stride);
+    assert.ok(drop > 0 && drop < height);
+    for (let i = 0; i <= 240; i++) {
+      const [x, y, z] = sampleRotation(
+        [
+          [0, 0, 0],
+          [180, 80, -80],
+          [-180, 0, 90],
+        ],
+        i / 240,
+      );
+      const point = new Vector3(3, 4, 5)
+        .sub(hip)
+        .applyEuler(
+          new Euler(
+            (x * Math.PI) / 180,
+            (y * Math.PI) / 180,
+            (z * Math.PI) / 180,
+            "ZYX",
+          ),
+        )
+        .add(hip);
+      // A point on the rotated leg's top face stays inside the torso.
+      point
+        .toArray()
+        .forEach((v, k) =>
+          assert.ok(Math.abs(v - body.at[k]) <= body.size[k] / 2 + 1e-8),
+        );
+    }
+    assert.deepEqual(
+      joint({ ...leg, at: [3, -30, 5], motion: "fixed" }, body),
+      [3, -30, 5],
+    );
+    assert.equal(JSON.stringify(c), saved);
+  }
+});
+
+test("Paper presets split limbs even without custom clips and keep paws rigid", () => {
+  const pack = unzipSync(bundle("Paper", [sample(1)]));
+  const files = unzipSync(pack["studio-java.zip"]);
+  assert.equal(
+    json(files["assets/studio/models/item/emberfox/left_front.json"]).elements
+      .length,
+    2,
+  );
 });

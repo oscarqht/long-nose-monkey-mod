@@ -1,3 +1,4 @@
+import { rig } from "../src/rig";
 import { useEffect, useRef, useState } from "react";
 import * as T from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
@@ -32,10 +33,13 @@ export default function View({ c }: { c: Creature }) {
     }
     previous.current = c.animations;
   }, [c.animations]);
-  const active = c.animations?.find((a) => a.trigger === mode.toLowerCase());
+  const trigger = (action: string) =>
+    action === "Fast walk" ? "walk" : action.toLowerCase();
+  const active = c.animations?.find((a) => a.trigger === trigger(mode));
   const actions = [
     "Idle",
     "Walk",
+    "Fast walk",
     "Sit",
     ...(c.parts.some((p) => p.motion === "wing") ? ["Fly"] : []),
   ];
@@ -99,6 +103,7 @@ export default function View({ c }: { c: Creature }) {
     const map = new T.DataTexture(pixels(c), 256, 512);
     map.colorSpace = T.SRGBColorSpace;
     map.needsUpdate = true;
+    const { pivots, legs, drop } = rig(c.parts);
     const mat = new T.MeshLambertMaterial({ map }),
       nodes = new Map<string, T.Mesh>();
     for (const [p, offset] of surfaceOffsets(c.parts)) {
@@ -110,10 +115,11 @@ export default function View({ c }: { c: Creature }) {
           (uv.getX(i) * p.size[0]) / 256,
           (p.color * 64 + uv.getY(i) * p.size[1]) / 512,
         );
-      const m = new T.Mesh(g, mat),
-        parent = c.parts.find((q) => q.id === p.parent);
-      m.position.set(...p.at);
-      if (parent) m.position.sub(new T.Vector3(...parent.at));
+      const pivot = pivots.get(p.id)!;
+      g.translate(p.at[0] - pivot[0], p.at[1] - pivot[1], p.at[2] - pivot[2]);
+      const m = new T.Mesh(g, mat);
+      m.position.set(...pivot);
+      if (p.parent) m.position.sub(new T.Vector3(...pivots.get(p.parent)!));
       (nodes.get(p.parent ?? "") ?? root).add(m);
       nodes.set(p.id, m);
     }
@@ -170,11 +176,29 @@ export default function View({ c }: { c: Creature }) {
       controls.update();
     };
     reset.current();
+    const starts = new Map<string, T.Quaternion>();
+    let previousMode = "",
+      blend = 1,
+      startY = 0,
+      phase = 0;
     let t = 0,
       last = performance.now();
     renderer.setAnimationLoop((now) => {
       const { mode, baby, playing, bright, grid } = state.current;
-      if (playing) t += T.MathUtils.clamp(now - last, 0, 100) * 0.001 * c.tempo;
+      const dt = T.MathUtils.clamp(now - last, 0, 100) * 0.001;
+      const fast = mode === "Fast walk";
+      if (playing) {
+        t += dt * c.tempo;
+        phase += dt * c.tempo * 7 * (fast ? 1.45 : 1);
+      }
+      if (mode !== previousMode) {
+        blend = previousMode && playing ? 0 : 1;
+        previousMode = mode;
+        startY = root.position.y;
+        for (const [id, node] of nodes) starts.set(id, node.quaternion.clone());
+      }
+      if (playing) blend = Math.min(1, blend + dt / 0.24);
+      const weight = T.MathUtils.smoothstep(blend, 0, 1);
       last = now;
       floor.visible = grid;
       sun.intensity = bright ? 2 : 0.3;
@@ -183,12 +207,22 @@ export default function View({ c }: { c: Creature }) {
         scale = baby ? 0.55 : 1;
       root.scale.setScalar(scale);
       shadow.visible = !baby;
-      const clip = c.animations?.find((a) => a.trigger === mode.toLowerCase());
-      root.position.y = clip
+      const clip = c.animations?.find((a) => a.trigger === trigger(mode));
+      const walking = trigger(mode) === "walk";
+      const stride = Math.sin(phase);
+      const height = clip
         ? 0
-        : scale *
-          (fly ? 6 + Math.sin(t * 4) : sit ? -2 : Math.sin(t * 2) * 0.28);
-      const swing = (Math.sin(t * 7) * c.swing * Math.PI) / 180;
+        : fly
+          ? 6 + Math.sin(t * 4)
+          : sit
+            ? -drop
+            : walking
+              ? (fast ? 0.48 : 0.28) * stride * stride
+              : Math.sin(t * 2) * 0.08;
+      root.position.y = T.MathUtils.lerp(startY, scale * height, weight);
+      const swing = T.MathUtils.degToRad(
+        stride * Math.min(85, c.swing * (fast ? 1.3 : 1)),
+      );
       for (const p of c.parts) {
         const m = nodes.get(p.id)!;
         m.rotation.set(0, 0, 0);
@@ -201,27 +235,30 @@ export default function View({ c }: { c: Creature }) {
             ).map(T.MathUtils.degToRad);
             m.rotation.set(x, y, z, "ZYX");
           }
-          continue;
-        }
-        switch (p.motion) {
-          case "head":
-            m.rotation.y = Math.sin(t * 1.6) * 0.12;
-            break;
-          case "tail":
-            m.rotation.y = Math.sin(t * 3) * 0.25;
-            break;
-          case "wing":
-            m.rotation.z =
-              Math.sign(p.at[0]) *
-              (fly ? swing : 0.15 + 0.06 * Math.sin(t * 2));
-            break;
-          case "leg":
-            m.rotation.x = sit
-              ? -1.25
-              : mode === "Walk"
-                ? swing * Math.sign(p.at[0] * p.at[2])
-                : 0;
-        }
+        } else
+          switch (p.motion) {
+            case "head":
+              m.rotation.y = Math.sin(t * 1.6) * 0.12;
+              break;
+            case "tail":
+              m.rotation.y = Math.sin(t * 3) * 0.25;
+              break;
+            case "wing":
+              m.rotation.z =
+                Math.sign(p.at[0]) *
+                (fly ? swing : 0.15 + 0.06 * Math.sin(t * 2));
+              break;
+            case "leg":
+              const leg = legs.get(p.id);
+              if (leg)
+                m.rotation.x = sit
+                  ? T.MathUtils.degToRad(leg.tuck)
+                  : walking
+                    ? swing * leg.stride
+                    : 0;
+          }
+        // Blend local rotations only; interpolating world centers tears joints apart.
+        if (weight < 1) m.quaternion.slerp(starts.get(p.id)!, 1 - weight);
       }
       controls.update();
       renderer.render(scene, camera);
@@ -305,7 +342,7 @@ export default function View({ c }: { c: Creature }) {
             onClick={() => set(a)}
           >
             {a}
-            {c.animations?.some((x) => x.trigger === a.toLowerCase()) && (
+            {c.animations?.some((x) => x.trigger === trigger(a)) && (
               <span aria-hidden="true" style={{ color: "var(--accent)" }}>
                 ◆
               </span>
