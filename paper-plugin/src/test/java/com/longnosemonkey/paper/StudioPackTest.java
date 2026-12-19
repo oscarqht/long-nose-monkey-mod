@@ -58,7 +58,16 @@ class StudioPackTest {
         var nose = poses.get("nose").transformPosition(new org.joml.Vector3f(4f/64, 4f/64, 0));
         assertEquals(0, nose.x, .0001);
         assertEquals(.5, nose.y, .0001);
-        for (String bad : new String[]{json.replace("90", "181"), json.replace("idle", "unknown"),
+        assertEquals(0, clip.lift(.5f));
+        String hop = json.replace("\"seconds\":2", "\"seconds\":2,\"hopHeight\":32");
+        Files.writeString(file, hop);
+        var hopping = CreaturePack.load(file).getFirst();
+        var jump = hopping.clip(false, false);
+        assertEquals(0, jump.lift(1));
+        var airborne = StudioPose.transforms(hopping, new CreatureRig(hopping), jump, 20, 1, false, 0);
+        assertSame(airborne.get("body"), airborne.get("nose"));
+        assertEquals(2.5, airborne.get("nose").transformPosition(new org.joml.Vector3f(4f/64, 4f/64, 0)).y, .0001);
+        for (String bad : new String[]{hop.replace("32", "65"), json.replace("90", "181"), json.replace("idle", "unknown"),
                 json.replace("body", "other").replace("part\":\"other", "part\":\"missing")}) {
             Files.writeString(file, bad);
             assertThrows(IllegalArgumentException.class, () -> CreaturePack.load(file));

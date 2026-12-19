@@ -35,6 +35,8 @@ import { ZodError } from "zod";
 import { lines, providerTimeout } from "../src/plan-stream";
 import { usePacks } from "./usePacks";
 import View from "./view";
+import EngineFields from "./engine-fields";
+import { exportWarnings } from "../src/engine";
 type Turn = { role: "user" | "assistant"; text: string; images?: string[] };
 const targets = {
   Fabric:
@@ -335,9 +337,11 @@ export default function Studio() {
             : ".zip");
       a.click();
       setTimeout(() => URL.revokeObjectURL(a.href), 5000);
-    } catch {
+    } catch (error) {
       setExportError(
-        `Could not create ${target} export. Refresh the studio and try again.`,
+        error instanceof RangeError
+          ? error.message
+          : `Could not create ${target} export. Refresh the studio and try again.`,
       );
     }
   }
@@ -826,8 +830,8 @@ export default function Studio() {
                 </div>
               ))}
               <small>
-                Ask chat for a pose or loop when idle, walking or sitting. Swing
-                affects presets only.
+                Ask chat for idle, walk, run, sit, airborne, attack or hurt
+                clips. Use Behavior for physical hops.
               </small>
               <div className="row">
                 {number("tempo", "Tempo ×")}
@@ -841,6 +845,7 @@ export default function Studio() {
               {field("breed", "Breeding item")}
               {field("drop", "Death drop")}
               {field("temperament", "Temperament")}
+              <EngineFields c={c} edit={edit} />
             </>
           ) : (
             <>
@@ -1068,16 +1073,14 @@ export default function Studio() {
                     collision sizes.
                   </p>
                 )}
-                {list.some((x) => (x.scale ?? 1) !== 1) && (
-                  <p>
-                    Paper requires the updated loader. Visuals and interaction
-                    boxes scale, but movement and physical collision still use a
-                    wolf.
-                  </p>
-                )}
                 {exportError && <p role="alert">{exportError}</p>}
                 {(Object.keys(targets) as (keyof typeof targets)[]).map((t) => (
                   <div key={t}>
+                    {exportWarnings(t, list).map((text) => (
+                      <p key={text}>
+                        <strong>{t}:</strong> {text}
+                      </p>
+                    ))}
                     <button className="primary" onClick={() => download(t)}>
                       <Download />
                       {t === "Paper" ? "Paper + Geyser" : t}

@@ -300,6 +300,11 @@ h1 {
   white-space: nowrap;
   gap: 3px;
 }
+.play {
+  max-width: calc(100% - 24px);
+  flex-wrap: wrap;
+  justify-content: center;
+}
 .age {
   border-left: 1px solid var(--line);
 }

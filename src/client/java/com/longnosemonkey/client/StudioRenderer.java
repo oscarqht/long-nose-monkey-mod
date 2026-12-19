@@ -2,6 +2,7 @@ package com.longnosemonkey.client;
 
 import com.longnosemonkey.CreatureRig;
 import com.longnosemonkey.StudioMob;
+import com.longnosemonkey.CreatureEngine.Playback;
 import com.longnosemonkey.CreaturePack.*;
 import java.util.*;
 import net.fabricmc.fabric.api.client.rendering.v1.EntityRendererRegistry;
@@ -17,7 +18,7 @@ final class StudioRenderer extends AgeableMobRenderer<StudioMob, StudioRenderer.
     static void init() {
         StudioMob.TYPES.forEach((type, spec) -> EntityRendererRegistry.register(type, ctx -> new StudioRenderer(ctx, spec)));
     }
-    static class State extends LivingEntityRenderState { boolean sitting; }
+    static class State extends LivingEntityRenderState { boolean sitting; Playback playback; }
     private StudioRenderer(EntityRendererProvider.Context ctx, Spec s) {
         super(ctx, new Model(s, false), new Model(s, true), Math.min(4f, s.worldWidth()/2));
         texture = Identifier.fromNamespaceAndPath("studio", "textures/entity/" + s.id() + ".png");
@@ -27,6 +28,7 @@ final class StudioRenderer extends AgeableMobRenderer<StudioMob, StudioRenderer.
     @Override public void extractRenderState(StudioMob mob, State state, float delta) {
         super.extractRenderState(mob, state, delta);
         state.sitting = mob.isInSittingPose();
+        state.playback = mob.playback(delta, state.walkAnimationSpeed);
     }
 
     // Match surfaceOffsets in studio/src/model.ts without changing the pack format.
@@ -78,22 +80,32 @@ final class StudioRenderer extends AgeableMobRenderer<StudioMob, StudioRenderer.
         @Override public void setupAnim(State state) {
             super.setupAnim(state);
             float t = state.ageInTicks * spec.tempo();
-            var clip = spec.clip(state.sitting, state.walkAnimationSpeed > .02f);
-            if (clip != null) {
-                float phase = t / (20 * clip.seconds());
-                for (var track : clip.tracks()) {
-                    var node = nodes.get(track.part());
-                    node.xRot = track.radians(phase, 0);
-                    node.yRot = track.radians(phase, 1);
-                    node.zRot = track.radians(phase, 2);
-                }
-                return;
-            }
+            var clip = state.playback.clip();
+            float phase = clip == null ? 0 : state.playback.ticks() * spec.tempo() / (20 * clip.seconds());
             var gait = rig.gait(t, spec.swing(), state.sitting, state.walkAnimationSpeed);
-            nodes.get(spec.parts().getFirst().id()).y -= gait.height();
+            var body = nodes.get(spec.parts().getFirst().id());
+            if (clip == null || clip.usesGaitHeight(spec)) body.y -= gait.height();
+            else body.y -= clip.lift(phase);
             float wave = (float) Math.toRadians(spec.swing() * Math.sin(t*.35));
             for (Part p : spec.parts()) {
                 var node = nodes.get(p.id());
+                var track = clip == null ? null : clip.track(p.id());
+                if (track != null) {
+                    node.xRot = track.radians(phase, 0);
+                    node.yRot = track.radians(phase, 1);
+                    node.zRot = track.radians(phase, 2);
+                    if (p.parent() == null) {
+                        node.x -= track.offset(phase, 0);
+                        node.y -= track.offset(phase, 1);
+                        node.z -= track.offset(phase, 2);
+                        float scale = track.scale(phase);
+                        node.xScale *= scale;
+                        node.yScale *= scale;
+                        node.zScale *= scale;
+                    }
+                    continue;
+                }
+                if (clip != null && !clip.overlay()) continue;
                 switch (p.motion()) {
                     case "head" -> node.yRot = (float)Math.toRadians(state.yRot);
                     case "leg" -> node.xRot = rig.legAngle(p, gait);

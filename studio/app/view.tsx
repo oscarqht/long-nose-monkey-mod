@@ -1,3 +1,4 @@
+import { hopArc, reaction, sampleTrack } from "../src/engine";
 import { rig } from "../src/rig";
 import { useEffect, useRef, useState } from "react";
 import * as T from "three";
@@ -6,7 +7,7 @@ import {
   Creature,
   dimensions,
   pixels,
-  sampleRotation,
+  sampleHop,
   surfaceOffsets,
 } from "../src/model";
 import { PersonStanding, Grid2x2, Sun, Focus, Play, Pause } from "lucide-react";
@@ -21,26 +22,42 @@ export default function View({ c }: { c: Creature }) {
     reset = useRef(() => {}),
     state = useRef({ mode, baby, playing, grid, bright });
   const previous = useRef(c.animations);
+  const motion = useRef(c.engine?.movement);
+  const label = (trigger: string) =>
+    trigger === "run"
+      ? "Fast walk"
+      : trigger[0].toUpperCase() + trigger.slice(1);
   useEffect(() => {
     const changed = c.animations?.find(
       (a) =>
         JSON.stringify(a) !==
         JSON.stringify(previous.current?.find((x) => x.trigger === a.trigger)),
     );
-    if (changed) {
-      set(changed.trigger[0].toUpperCase() + changed.trigger.slice(1));
+    const hopping =
+      c.engine?.movement &&
+      JSON.stringify(c.engine.movement) !== JSON.stringify(motion.current);
+    if (hopping || changed) {
+      set(hopping ? "Walk" : label(changed!.trigger));
       play(true);
     }
     previous.current = c.animations;
-  }, [c.animations]);
+    motion.current = c.engine?.movement;
+  }, [c.animations, c.engine?.movement]);
   const trigger = (action: string) =>
-    action === "Fast walk" ? "walk" : action.toLowerCase();
+    action === "Fast walk"
+      ? c.animations?.some((a) => a.trigger === "run")
+        ? "run"
+        : "walk"
+      : action.toLowerCase();
   const active = c.animations?.find((a) => a.trigger === trigger(mode));
   const actions = [
     "Idle",
     "Walk",
     "Fast walk",
     "Sit",
+    ...(c.animations ?? [])
+      .filter((a) => a.trigger === "airborne" || reaction(a.trigger))
+      .map((a) => label(a.trigger)),
     ...(c.parts.some((p) => p.motion === "wing") ? ["Fly"] : []),
   ];
   useEffect(() => {
@@ -123,7 +140,32 @@ export default function View({ c }: { c: Creature }) {
       (nodes.get(p.parent ?? "") ?? root).add(m);
       nodes.set(p.id, m);
     }
+    const arc = hopArc(c.engine?.movement);
+    const body = nodes.get(c.parts[0].id)!;
+    const rest = body.position.clone(),
+      startPosition = rest.clone();
+    let startScale = 1;
     const box = new T.Box3().setFromObject(root);
+    const bounds = box.clone();
+    for (const clip of c.animations ?? []) {
+      const track = clip.tracks.find((t) => t.part === c.parts[0].id);
+      if (!track?.offsets && !track?.scales) continue;
+      for (let i = 0; i < track.frames.length; i++) {
+        for (const edge of [bounds.min, bounds.max]) {
+          const point = edge
+            .clone()
+            .sub(rest)
+            .multiplyScalar(track.scales?.[i] ?? 1)
+            .add(rest);
+          if (track.offsets) point.add(new T.Vector3(...track.offsets[i]));
+          box.expandByPoint(point);
+        }
+      }
+    }
+    box.max.y += Math.max(
+      block * (c.engine?.movement?.jumpHeight ?? 0),
+      ...(c.animations ?? []).map((a) => a.hopHeight ?? 0),
+    );
     const player = new T.Group();
     const silhouette = new T.MeshBasicMaterial({
       color: 0x648b90,
@@ -195,6 +237,10 @@ export default function View({ c }: { c: Creature }) {
         blend = previousMode && playing ? 0 : 1;
         previousMode = mode;
         startY = root.position.y;
+        startPosition.copy(body.position);
+        startScale = body.scale.x;
+        t = 0;
+        if (reaction(trigger(mode))) blend = 1;
         for (const [id, node] of nodes) starts.set(id, node.quaternion.clone());
       }
       if (playing) blend = Math.min(1, blend + dt / 0.24);
@@ -207,35 +253,55 @@ export default function View({ c }: { c: Creature }) {
         scale = baby ? 0.55 : 1;
       root.scale.setScalar(scale);
       shadow.visible = !baby;
-      const clip = c.animations?.find((a) => a.trigger === trigger(mode));
-      const walking = trigger(mode) === "walk";
+      const walking = mode === "Walk" || fast;
+      const lift = walking && arc ? block * arc.height(t / c.tempo) : 0;
+      const airborne =
+        lift > 0 && c.animations?.find((a) => a.trigger === "airborne");
+      const clip =
+        airborne || c.animations?.find((a) => a.trigger === trigger(mode));
+      if (clip && reaction(clip.trigger) && t >= clip.seconds) {
+        set("Idle");
+        return;
+      }
+      const procedural =
+        !clip ||
+        (clip.overlay &&
+          !clip.hopHeight &&
+          !clip.tracks.some((track) => track.offsets));
       const stride = Math.sin(phase);
-      const height = clip
-        ? 0
-        : fly
-          ? 6 + Math.sin(t * 4)
-          : sit
-            ? -drop
-            : walking
-              ? (fast ? 0.48 : 0.28) * stride * stride
-              : Math.sin(t * 2) * 0.08;
-      root.position.y = T.MathUtils.lerp(startY, scale * height, weight);
+      const height =
+        clip && !procedural
+          ? sampleHop(clip, t / clip.seconds)
+          : fly
+            ? 6 + Math.sin(t * 4)
+            : sit
+              ? -drop
+              : walking
+                ? (fast ? 0.48 : 0.28) * stride * stride
+                : Math.sin(t * 2) * 0.08;
+      root.position.y = T.MathUtils.lerp(startY, lift + scale * height, weight);
       const swing = T.MathUtils.degToRad(
         stride * Math.min(85, c.swing * (fast ? 1.3 : 1)),
       );
       for (const p of c.parts) {
         const m = nodes.get(p.id)!;
         m.rotation.set(0, 0, 0);
-        if (clip) {
-          const track = clip.tracks.find((x) => x.part === p.id);
-          if (track) {
-            const [x, y, z] = sampleRotation(
-              track.frames,
-              t / clip.seconds,
-            ).map(T.MathUtils.degToRad);
-            m.rotation.set(x, y, z, "ZYX");
+        const track = clip?.tracks.find((x) => x.part === p.id);
+        if (m === body) {
+          body.position.copy(rest);
+          body.scale.setScalar(1);
+        }
+        if (clip && track) {
+          const pose = sampleTrack(track, t / clip.seconds);
+          const [x, y, z] = pose.rotation.map(T.MathUtils.degToRad);
+          m.rotation.set(x, y, z, "ZYX");
+          if (pose.offset) {
+            m.position.x += pose.offset[0];
+            m.position.y += pose.offset[1];
+            m.position.z += pose.offset[2];
           }
-        } else
+          m.scale.setScalar(pose.scale);
+        } else if (!clip || clip.overlay)
           switch (p.motion) {
             case "head":
               m.rotation.y = Math.sin(t * 1.6) * 0.12;
@@ -259,6 +325,12 @@ export default function View({ c }: { c: Creature }) {
           }
         // Blend local rotations only; interpolating world centers tears joints apart.
         if (weight < 1) m.quaternion.slerp(starts.get(p.id)!, 1 - weight);
+      }
+      if (weight < 1) {
+        body.position.lerp(startPosition, 1 - weight);
+        body.scale.setScalar(
+          T.MathUtils.lerp(startScale, body.scale.x, weight),
+        );
       }
       controls.update();
       renderer.render(scene, camera);
@@ -295,12 +367,20 @@ export default function View({ c }: { c: Creature }) {
             .join(" × ")}{" "}
           blocks (W/H/L)
         </small>
+        {c.engine?.movement && (mode === "Walk" || mode === "Fast walk") && (
+          <p className="clip-name">
+            Physical hop · {c.engine.movement.jumpHeight} blocks
+          </p>
+        )}
         {active && (
           <p className="clip-name">
             {active.name} ·{" "}
-            {active.tracks.every((t) => t.frames.length === 1)
-              ? "Held pose"
-              : `${+(active.seconds / c.tempo).toFixed(2)}s loop`}{" "}
+            {reaction(active.trigger)
+              ? "One shot"
+              : !active.hopHeight &&
+                  active.tracks.every((t) => t.frames.length === 1)
+                ? "Held pose"
+                : `${+(active.seconds / c.tempo).toFixed(2)}s loop`}{" "}
             · {mode}
           </p>
         )}

@@ -11,6 +11,7 @@ import net.minecraft.core.registries.*;
 import net.minecraft.resources.*;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.*;
+import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.*;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.ai.goal.*;
@@ -44,7 +45,7 @@ public final class StudioMob extends TamableAnimal {
                 .register(output -> output.accept(egg));
             FabricDefaultAttributeRegistry.register(type, Animal.createAnimalAttributes()
                 .add(Attributes.MAX_HEALTH, s.health()).add(Attributes.MOVEMENT_SPEED, s.speed())
-                .add(Attributes.ATTACK_DAMAGE, 3).add(Attributes.FOLLOW_RANGE, 16));
+                .add(Attributes.ATTACK_DAMAGE, s.engine().combat() == null ? 3 : s.engine().combat().damage()).add(Attributes.FOLLOW_RANGE, 16));
             if (!s.habitat().equals("manual")) {
                 var biome = switch (s.habitat()) {
                     case "plains" -> Biomes.PLAINS;
@@ -57,7 +58,53 @@ public final class StudioMob extends TamableAnimal {
         }
     }
 
-    private StudioMob(EntityType<? extends StudioMob> type, Level world) { super(type, world); }
+    private final CreatureEngine.Controller controller;
+    private boolean swinging;
+    private CreatureEngine.Phase phase;
+    private boolean initialized;
+
+    private StudioMob(EntityType<? extends StudioMob> type, Level world) {
+        super(type, world);
+        controller = new CreatureEngine.Controller(spec());
+    }
+    @Override protected void customServerAiStep(ServerLevel level) {
+        super.customServerAiStep(level);
+        var engine = spec().engine();
+        if (engine.movement() != null) {
+            double up = controller.hop(tickCount, onGround(), !getNavigation().isDone(),
+                isOrderedToSit() || isInSittingPose() || isInWater() || isPassenger() || getDeltaMovement().y > 0);
+            if (up > 0) {
+                var v = getDeltaMovement();
+                setDeltaMovement(v.x, up, v.z);
+            }
+        }
+        if (engine.combat() != null) {
+            var next = engine.phase((double)getHealth() / getMaxHealth());
+            if (!initialized || next != phase) {
+                initialized = true;
+                phase = next;
+                if (!engine.phases().isEmpty()) getAttribute(Attributes.MOVEMENT_SPEED).setBaseValue(phase == null ? spec().speed() : phase.speed());
+                getAttribute(Attributes.ATTACK_DAMAGE).setBaseValue(phase == null ? engine.combat().damage() : phase.damage());
+            }
+        }
+    }
+    @Override public boolean causeFallDamage(double distance, float multiplier, DamageSource source) {
+        return spec().engine().fallDamage() && super.causeFallDamage(distance, multiplier, source);
+    }
+    @Override public void handleDamageEvent(DamageSource source) {
+        super.handleDamageEvent(source);
+        controller.react("hurt", tickCount);
+    }
+    @Override public void tick() {
+        super.tick();
+        if (level().isClientSide()) {
+            if (!swinging && isSwinging()) controller.react("attack", tickCount);
+            swinging = isSwinging();
+        }
+    }
+    public CreatureEngine.Playback playback(float delta, float speed) {
+        return controller.playback(tickCount + delta, isInSittingPose(), !onGround() && !isInWater(), speed > .02f, speed > .65f);
+    }
     private Spec spec() { return TYPES.get(getType()); }
 
     @Override protected void registerGoals() {
@@ -65,8 +112,8 @@ public final class StudioMob extends TamableAnimal {
         goalSelector.addGoal(1, new SitWhenOrderedToGoal(this));
         goalSelector.addGoal(2, new BreedGoal(this, 1));
         goalSelector.addGoal(3, new MeleeAttackGoal(this, 1.2, true));
-        goalSelector.addGoal(4, new FollowOwnerGoal(this, 1.1, 8, 2));
-        goalSelector.addGoal(5, new WaterAvoidingRandomStrollGoal(this, .9));
+        if (spec().engine().follows()) goalSelector.addGoal(4, new FollowOwnerGoal(this, 1.1, 8, 2));
+        if (spec().engine().wanders()) goalSelector.addGoal(5, new WaterAvoidingRandomStrollGoal(this, .9));
         goalSelector.addGoal(6, new LookAtPlayerGoal(this, Player.class, 8));
         if (!spec().temperament().equals("Passive")) targetSelector.addGoal(1, new HurtByTargetGoal(this));
         if (spec().temperament().equals("Hostile")) targetSelector.addGoal(2, new NearestAttackableTargetGoal<Player>(this, Player.class, true) {

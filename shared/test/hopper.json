@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "creatures": [{
+    "id":"hopper", "name":"Hopper", "health":40, "speed":0.2, "width":0.8, "height":1.2,
+    "tempo":1, "swing":30, "tame":"carrot", "breed":"none", "drop":"none",
+    "temperament":"Neutral", "habitat":"manual",
+    "colors":["#d0efff","#7799cc","#ffffff","#18181b","#f59eaa","#9bbbed"],
+    "parts":[
+      {"id":"body","parent":null,"at":[0,8,0],"size":[8,8,10],"color":0,"motion":"fixed"},
+      {"id":"leg","parent":"body","at":[2,2,0],"size":[3,4,4],"color":1,"motion":"leg"},
+      {"id":"tail","parent":"body","at":[0,8,-6],"size":[3,3,3],"color":2,"motion":"tail"}
+    ],
+    "engine":{
+      "movement":{"type":"hop","jumpHeight":2.5,"hopInterval":0.8},
+      "behavior":{"followOwner":false,"wander":false},
+      "physics":{"fallDamage":false}, "combat":{"damage":5},
+      "phases":[{"belowHealth":0.6,"speed":0.35,"damage":7},{"belowHealth":0.3,"speed":0.45,"damage":10}]
+    },
+    "animations":[
+      {"name":"Wag","trigger":"walk","overlay":true,"seconds":1,"tracks":[{"part":"tail","frames":[[0,20,0],[0,-20,0]]}]},
+      {"name":"Dash","trigger":"run","seconds":1,"tracks":[{"part":"body","frames":[[0,0,0],[0,0,90]],"times":[0,0.25],"offsets":[[0,0,0],[1,4,2]],"scales":[1,1.5]}]},
+      {"name":"Tuck","trigger":"airborne","seconds":1,"tracks":[{"part":"leg","frames":[[0,0,0],[50,0,0]],"interpolation":"step"}]},
+      {"name":"Kick","trigger":"attack","seconds":0.5,"tracks":[{"part":"leg","frames":[[60,0,0],[0,0,0]]}]},
+      {"name":"Flinch","trigger":"hurt","seconds":0.4,"tracks":[{"part":"body","frames":[[0,0,30],[0,0,0]]}]}
+    ]
+  }]
+}

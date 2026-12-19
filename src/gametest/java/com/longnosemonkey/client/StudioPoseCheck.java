@@ -12,7 +12,8 @@ public final class StudioPoseCheck {
                 state.walkAnimationSpeed = clip.trigger().equals("idle") ? 0 : 1;
                 for (var track : clip.tracks()) {
                     for (int i = 0; i < track.frames().length; i++) {
-                        state.ageInTicks = i * 20 * clip.seconds() / track.frames().length / spec.tempo();
+                        state.ageInTicks = track.time(i) * 20 * clip.seconds() / spec.tempo();
+                        state.playback = new com.longnosemonkey.CreatureEngine.Playback(clip, state.ageInTicks);
                         model.setupAnim(state);
                         var node = model.nodes.get(track.part());
                         int[] frame = track.frames()[i];

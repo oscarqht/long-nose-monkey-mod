@@ -26,7 +26,7 @@ final class StudioService implements Listener {
     private final Map<UUID, Rig> rigs = new HashMap<>();
     private final Map<UUID, Wolf> targets = new HashMap<>();
     private Viewers viewers;
-    private record Rig(Wolf wolf, Map<String, ItemDisplay> displays, Interaction hit, CreatureRig joints) { }
+    private record Rig(Wolf wolf, Map<String, ItemDisplay> displays, Interaction hit, CreatureRig joints, StudioController controller) { }
 
     StudioService(JavaPlugin plugin) {
         this.plugin = plugin;
@@ -46,7 +46,7 @@ final class StudioService implements Listener {
         if (specs.isEmpty()) return;
         Bukkit.getPluginManager().registerEvents(this, plugin);
         for (World w : Bukkit.getWorlds()) w.getEntitiesByClass(Wolf.class).forEach(this::track);
-        Bukkit.getScheduler().runTaskTimer(plugin, this::tick, 1L, 2L);
+        Bukkit.getScheduler().runTaskTimer(plugin, this::tick, 1L, 1L);
     }
     private Spec spec(Wolf w) {
         String id = w.getPersistentDataContainer().get(key, PersistentDataType.STRING);
@@ -86,7 +86,7 @@ final class StudioService implements Listener {
             var display = w.getWorld().spawn(w.getLocation(), ItemDisplay.class, d -> {
                 d.setPersistent(false);
                 d.setVisibleByDefault(false);
-                d.setTeleportDuration(2);
+                d.setTeleportDuration(s.engine().movement() == null ? 2 : 1);
                 // World-space display interpolation cuts across the joint arc.
                 d.setInterpolationDuration(0);
                 d.setItemDisplayTransform(ItemDisplay.ItemDisplayTransform.NONE);
@@ -101,7 +101,7 @@ final class StudioService implements Listener {
             h.setPersistent(false);
             h.setResponsive(true);
         });
-        var rig = new Rig(w, displays, hit, new CreatureRig(s));
+        var rig = new Rig(w, displays, hit, new CreatureRig(s), new StudioController(s, w));
         rigs.put(w.getUniqueId(), rig);
         targets.put(hit.getUniqueId(), w);
         Bukkit.getOnlinePlayers().forEach(p -> show(p, rig));
@@ -115,10 +115,15 @@ final class StudioService implements Listener {
     @EventHandler public void join(PlayerJoinEvent e) {
         Bukkit.getScheduler().runTask(plugin, () -> rigs.values().forEach(r -> show(e.getPlayer(), r)));
     }
+    private boolean fullTick;
     private void tick() {
+        fullTick = !fullTick;
         for (Rig r : rigs.values()) {
             Wolf w = r.wolf;
             Spec s = spec(w);
+            // Keep the legacy display cadence except for fast vertical hitbox changes.
+            boolean hopping = s.engine().movement() != null;
+            if (!fullTick && !hopping) continue;
             var loc = w.getLocation();
             loc.setPitch(0);
             var old = r.hit.getLocation();
@@ -130,9 +135,10 @@ final class StudioService implements Listener {
                 r.hit.setInteractionWidth(s.worldWidth()*age);
                 r.hit.setInteractionHeight(s.worldHeight()*age);
             }
-            var clip = s.clip(w.isSitting(), dx*dx + dz*dz > .0004);
-            var poses = StudioPose.transforms(s, r.joints, clip, w.getTicksLived(), scale,
-                    w.isSitting(), (float)Math.hypot(dx, dz)*2);
+            float speed = (float)Math.hypot(dx, dz) * (hopping ? 4 : 2);
+            var playback = r.controller.update(w, w.isSitting(), speed);
+            var poses = StudioPose.transforms(s, r.joints, playback.clip(), w.getTicksLived(), scale,
+                    w.isSitting(), speed, playback.ticks());
             for (var entry : r.displays.entrySet()) {
                 ItemDisplay display = entry.getValue();
                 display.teleport(loc);
@@ -142,6 +148,20 @@ final class StudioService implements Listener {
             if (s.temperament().equals("Hostile") && !w.isTamed() && w.getTarget()==null) {
                 for (Player p : loc.getNearbyPlayers(12)) if (p.getGameMode()==GameMode.SURVIVAL) { w.setTarget(p); break; }
             }
+        }
+    }
+    @EventHandler(ignoreCancelled=true) public void fall(EntityDamageEvent e) {
+        if (e.getCause() != EntityDamageEvent.DamageCause.FALL || !(e.getEntity() instanceof Wolf w)) return;
+        var s = spec(w);
+        if (s != null && !s.engine().fallDamage()) e.setCancelled(true);
+    }
+    @EventHandler(priority=EventPriority.MONITOR, ignoreCancelled=true) public void damage(EntityDamageEvent e) {
+        if (e.getFinalDamage() <= 0) return;
+        var victim = rigs.get(e.getEntity().getUniqueId());
+        if (victim != null) victim.controller.react("hurt", victim.wolf.getTicksLived());
+        if (e instanceof EntityDamageByEntityEvent hit) {
+            var attacker = rigs.get(hit.getDamager().getUniqueId());
+            if (attacker != null) attacker.controller.react("attack", attacker.wolf.getTicksLived());
         }
     }
     @EventHandler public void target(EntityTargetLivingEntityEvent e) {
@@ -165,6 +185,9 @@ final class StudioService implements Listener {
             w.setTarget(null);
             w.getAttribute(Attribute.MAX_HEALTH).setBaseValue(s.health());
             w.setHealth(s.health());
+            // Taming can reset native attributes even when the selected phase is unchanged.
+            var rig = rigs.get(w.getUniqueId());
+            if (rig != null) rig.controller.applyStats(w);
         } else if (w.getAge()==0 && item.getType()==Material.matchMaterial(s.breed())) {
             for (Entity other : w.getNearbyEntities(5, 3, 5)) {
                 if (other instanceof Wolf mate && spec(mate)==s && mate.getAge()==0 && mate.getLoveModeTicks()>0) {

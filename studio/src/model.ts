@@ -1,3 +1,4 @@
+import { engine, triggers, sampleTrack, visualMovementHop } from "./engine";
 import { z } from "zod";
 const num = (a: number, b: number) => z.number().min(a).max(b);
 const vec = (v: z.ZodNumber) => z.tuple([v, v, v]);
@@ -42,32 +43,59 @@ const part = z.strictObject({
   color: num(0, 5).int(),
   motion: z.enum(["fixed", "head", "leg", "tail", "wing"]),
 });
-const track = z.strictObject({
-  part: id,
-  frames: z
-    .array(vec(num(-180, 180).int()))
-    .min(1)
-    .max(16),
-});
-const clip = z.strictObject({
-  name: z.string().trim().min(1).max(32),
-  trigger: z.enum(["idle", "walk", "sit"]),
-  seconds: num(0.4, 12),
-  tracks: z.array(track).min(1).max(12),
-});
-const animations = z.array(clip).max(3);
+const track = z
+  .strictObject({
+    part: id,
+    frames: z
+      .array(vec(num(-180, 180).int()))
+      .min(1)
+      .max(16),
+    times: z.array(num(0, 0.999)).max(16).optional(),
+    interpolation: z.enum(["linear", "step"]).optional(),
+    offsets: z
+      .array(vec(num(-64, 64)))
+      .max(16)
+      .optional(),
+    scales: z.array(num(0.25, 4)).max(16).optional(),
+  })
+  .refine(
+    (t) =>
+      [t.times, t.offsets, t.scales].every(
+        (a) => !a || a.length === t.frames.length,
+      ) &&
+      (!t.times ||
+        t.times.every((x, i, a) =>
+          i === 0 ? x === 0 : x - a[i - 1] >= 0.00099,
+        )),
+    "Align channels with frames; times must start at 0 and increase by at least 0.001",
+  );
+const clip = z
+  .strictObject({
+    name: z.string().trim().min(1).max(32),
+    trigger: z.enum(triggers),
+    overlay: z.boolean().optional(),
+    seconds: num(0.4, 12),
+    hopHeight: num(0, 64).optional(),
+    tracks: z.array(track).max(12),
+  })
+  .refine((a) => a.tracks.length > 0 || !!a.hopHeight, "Add a track or a hop");
+const animations = z.array(clip).max(triggers.length);
 export type Clip = z.infer<typeof clip>;
+// One parabolic hop per loop, in model pixels above the rest pose.
+export function sampleHop(clip: Clip, phase: number) {
+  const t = phase % 1;
+  return 4 * (clip.hopHeight ?? 0) * t * (1 - t);
+}
 // Frames are evenly spaced; the last interval returns to the first pose.
 export function sampleRotation(
   frames: Clip["tracks"][number]["frames"],
   phase: number,
 ) {
-  const pos = (phase % 1) * frames.length,
-    i = Math.floor(pos),
-    next = frames[(i + 1) % frames.length];
-  return frames[i].map((v, axis) => v + (next[axis] - v) * (pos - i));
+  return sampleTrack({ part: "", frames }, phase).rotation;
 }
-export const animationPrompt = `For animation-only edits return ONLY {"message":"brief changes","animations":[{"name":"Curious tilt","trigger":"idle","seconds":2,"tracks":[{"part":"head","frames":[[0,0,0],[0,0,25],[0,0,0],[0,0,-25]]}]}]}. Return the whole animations array including unchanged clips, [] to clear. For combined changes put animations inside creature. One named clip per trigger: idle (default), walk, sit (requires taming). Use only these automatic world triggers; explain unsupported triggers. Each clip replaces that state's pose, untracked parts stay at rest and inherit parent motion. 0.4-12 seconds at tempo 1. 1-12 unique tracks referencing existing part IDs. Each has 1-16 evenly spaced local [x,y,z] integer degree rotations (-180..180) about the joint with its parent (center for the root or separate decorations). Place limbs touching or slightly overlapping their parent, parent each segment to the previous one, and attach paws to legs. One frame holds a pose, multiple frames loop linearly back to the first. No code.`;
+export const animationPrompt = `Only claim supported features. For animation or engine edits return {"message":"brief changes and limitations","animations":[{"name":"Curious tilt","trigger":"idle","seconds":2,"overlay":true,"tracks":[{"part":"head","frames":[[0,0,0],[0,0,25],[0,0,-25]]}]}]} or {"message":"Physical hop","engine":{"movement":{"type":"hop","jumpHeight":2.5,"hopInterval":0.8}}}. Include only changed sections, each in full including unchanged entries. [] clears clips; {} resets engine. For combined model edits put both inside creature.
+One named clip per trigger: ${triggers.join(", ")}. Sit requires taming. Run falls back to walk. Attack and hurt play once on Java only, not Geyser or Bedrock; they do not cause damage. Others loop. Seconds 0.4-12 at tempo 1. Use overlay:true to retain preset motion on untracked parts; otherwise replaces pose. 1-12 distinct existing part tracks, 1-16 local integer XYZ degree frames (-180..180) about joints. Place adjoining parts touching or overlapping, parent paws to legs. One frame holds. Default evenly spaced linear loop returning to frame 0; optional interpolation:"step", times:[0,0.2,0.8] normalized strictly increasing 0..0.999. Root track alone allows offsets (XYZ model pixels -64..64) and scales (uniform 0.25..4); all arrays match frame count.
+For actual hops while moving use engine.movement={"type":"hop","jumpHeight":2.5,"hopInterval":0.8}, height 0.25-4 blocks, minimum interval 0.2-10 seconds, native navigation between jumps. Remove walk/run/airborne hopHeight when doing this. Bedrock timing/height approximate. Only for visual hops use clip hopHeight (0..64 model pixels, 16/block at scale 1, allows tracks:[]); this does NOT move collision. Other optional engine sections: physics:{fallDamage:false}, combat:{damage:6} (0..100 melee; Passive does not attack), behavior:{followOwner:true,wander:false}, phases:[{belowHealth:0.3,speed:0.4,damage:9}] (requires combat; up to 4 descending thresholds 0.01..0.99; Fabric and Paper server only). Paper uses a hidden wolf for collision and navigation. No flight AI, projectiles, scripts, bespoke actions or other mechanics. Explain unsupported requests instead of inventing fields.`;
 export const creature = z
   .strictObject({
     id,
@@ -79,6 +107,7 @@ export const creature = z
       .regex(/^[\p{L}\p{N} _'-]+$/u),
     colors: z.array(z.string().regex(/^#[0-9a-fA-F]{6}$/)).length(6),
     animations: animations.optional(),
+    engine: engine.optional(),
     parts: z.array(part).min(1).max(48),
     health: num(...ranges.health).int(),
     speed: num(...ranges.speed),
@@ -102,6 +131,25 @@ export const creature = z
         seen.add(p.id),
     );
   }, "Use unique parts in parent-first order with one root")
+  .refine(
+    (c) =>
+      !c.animations?.some((a) =>
+        a.tracks.some(
+          (t) => (t.offsets || t.scales) && t.part !== c.parts[0]?.id,
+        ),
+      ),
+    "Only the root can translate or scale",
+  )
+  .refine(
+    (c) =>
+      !c.animations?.some(
+        (a) =>
+          a.hopHeight &&
+          (a.tracks.some((t) => t.offsets) ||
+            (c.engine?.movement && visualMovementHop(a))),
+      ),
+    "Do not combine visual hopHeight with root offsets or physical movement hops",
+  )
   .refine((c) => {
     const clips = c.animations ?? [];
     return (
@@ -304,11 +352,20 @@ export function parseReply(text: string, current: Creature | string) {
       creature: creature.parse({ ...current, scale }),
     };
   }
-  if (typeof current !== "string" && input?.animations !== undefined) {
-    const patch = z.strictObject({ message, animations }).parse(input);
+  if (
+    typeof current !== "string" &&
+    (input?.animations !== undefined || input?.engine !== undefined)
+  ) {
+    const { message: reply, ...patch } = z
+      .strictObject({
+        message,
+        animations: animations.optional(),
+        engine: engine.optional(),
+      })
+      .parse(input);
     return {
-      message: patch.message,
-      creature: creature.parse({ ...current, animations: patch.animations }),
+      message: reply,
+      creature: creature.parse({ ...current, ...patch }),
     };
   }
   const result = z.strictObject({ message, creature }).parse(input);

@@ -1,8 +1,16 @@
+import { hopArc, reaction } from "./engine";
 import { rig } from "./rig";
 import { uuidV4 } from "./uuid";
 import { strToU8, strFromU8, unzipSync, zipSync } from "fflate";
 import { encode } from "fast-png";
-import { Creature, collision, pack, pixels, surfaceOffsets } from "./model";
+import {
+  Creature,
+  collision,
+  pack,
+  pixels,
+  sampleHop,
+  surfaceOffsets,
+} from "./model";
 type Files = Record<string, Uint8Array>;
 const json = (x: unknown) => strToU8(JSON.stringify(x));
 function manifest(type: string, uuid: string, dependency?: string) {
@@ -31,38 +39,97 @@ function bedrock(
     geometry = "geometry.studio." + id,
     animation = "animation.studio." + id,
     controller = "controller.render.studio." + id;
-  const clips = c.animations ?? [];
-  const conditions = {
+  const clips = (c.animations ?? []).filter((a) => !reaction(a.trigger));
+  const standing = "!query.is_sitting";
+  const airborne = "!query.is_on_ground && !query.is_in_water";
+  const ground = clips.some((a) => a.trigger === "airborne")
+    ? `${standing} && !(${airborne})`
+    : standing;
+  const walking = clips.some((a) => a.trigger === "run")
+    ? " && query.modified_move_speed <= 0.65"
+    : "";
+  const conditions: Record<string, string> = {
     sit: "query.is_sitting",
-    walk: "!query.is_sitting && query.modified_move_speed > 0.02",
-    idle: "!query.is_sitting && query.modified_move_speed <= 0.02",
+    airborne: `${standing} && ${airborne}`,
+    run: `${ground} && query.modified_move_speed > 0.65`,
+    walk: `${ground} && query.modified_move_speed > 0.02${walking}`,
+    idle: `${ground} && query.modified_move_speed <= 0.02`,
   };
+  const { pivots, legs, drop } = rig(parts);
+  const stride = `math.sin(query.life_time * ${((7 * 180) / Math.PI) * c.tempo})`;
+  const wave = `${stride} * ${c.swing}`;
+  const fast = "math.clamp((query.modified_move_speed - 0.5) * 2, 0, 1)";
+  const height = `query.is_sitting ? ${-drop} : (query.modified_move_speed > 0.02 ? (0.28 + 0.2 * ${fast}) * ${stride} * ${stride} : 0.08 * math.sin(query.life_time * ${((2 * 180) / Math.PI) * c.tempo}))`;
+  function legRotation(id: string) {
+    const leg = legs.get(id);
+    return leg
+      ? `query.is_sitting ? ${-leg.tuck} : (query.modified_move_speed > 0.02 ? ${-leg.stride} * ${stride} * math.min(85, ${c.swing} * (1 + 0.3 * ${fast})) : 0)`
+      : 0;
+  }
+  const preset = Object.fromEntries(
+    parts.map((p) => [
+      p.id,
+      {
+        position: p.parent ? undefined : [0, height, 0],
+        rotation: [
+          legRotation(p.id),
+          p.motion === "head"
+            ? "query.target_y_rotation"
+            : p.motion === "tail"
+              ? wave
+              : 0,
+          p.motion === "wing" ? `${wave} * ${Math.sign(p.at[0])} * 0.25` : 0,
+        ],
+      },
+    ]),
+  );
   const custom: Record<string, unknown> = {};
   const aliases: Record<string, string> = { move: animation };
   for (const clip of clips) {
     const key = animation + "." + clip.trigger;
     aliases[clip.trigger] = key;
     const duration = +(clip.seconds / c.tempo).toFixed(5);
-    custom[key] = {
-      loop: true,
-      animation_length: duration,
-      bones: Object.fromEntries(
-        clip.tracks.map(({ part, frames }) => {
-          // Bedrock's model X is mirrored relative to the Fabric model.
-          const rotations = frames.map(([x, y, z]) => [-x, -y, z]);
-          const rotation =
-            frames.length === 1
-              ? rotations[0]
-              : Object.fromEntries(
-                  [...rotations, rotations[0]].map((v, i) => [
-                    ((duration * i) / frames.length).toFixed(5),
-                    v,
-                  ]),
-                );
-          return [part, { rotation }];
-        }),
-      ),
-    };
+    type Channels = { rotation?: unknown; position?: unknown; scale?: unknown };
+    const channels: Record<string, Channels> = Object.create(null);
+    if (clip.overlay) {
+      for (const [id, bone] of Object.entries(preset))
+        channels[id] = { ...bone };
+    }
+    for (const {
+      part,
+      frames,
+      times,
+      interpolation,
+      offsets,
+      scales,
+    } of clip.tracks) {
+      function keys(values: number[][]) {
+        if (values.length === 1) return values[0];
+        return Object.fromEntries(
+          [...values, values[0]].map((v, i) => [
+            (duration * (times?.[i] ?? i / values.length)).toFixed(5),
+            interpolation === "step" && i ? { pre: values[i - 1], post: v } : v,
+          ]),
+        );
+      }
+      // Geometry reflects Z, so rotation signs flip on the other two axes.
+      const bone = (channels[part] ??= {});
+      bone.rotation = keys(frames.map(([x, y, z]) => [-x, -y, z]));
+      if (offsets) bone.position = keys(offsets.map(([x, y, z]) => [x, y, -z]));
+      if (scales) bone.scale = keys(scales.map((k) => [k, k, k]));
+    }
+    if (clip.hopHeight) {
+      const id = parts[0].id;
+      if (!Object.hasOwn(channels, id)) channels[id] = {};
+      const root = channels[id];
+      root.position = Object.fromEntries(
+        Array.from({ length: 17 }, (_, i) => [
+          ((duration * i) / 16).toFixed(5),
+          [0, sampleHop(clip, i / 16), 0],
+        ]),
+      );
+    }
+    custom[key] = { loop: true, animation_length: duration, bones: channels };
   }
   const animate = clips.length
     ? [
@@ -70,7 +137,6 @@ function bedrock(
         ...clips.map((a) => ({ [a.trigger]: conditions[a.trigger] })),
       ]
     : ["move"];
-  const { pivots, legs, drop } = rig(parts);
   const bones = parts.map((p) => {
     const [x, y, z] = pivots.get(p.id)!;
     const pivot = [x, y, -z];
@@ -129,41 +195,13 @@ function bedrock(
       },
     },
   });
-  const stride = `math.sin(query.life_time * ${((7 * 180) / Math.PI) * c.tempo})`;
-  const wave = `${stride} * ${c.swing}`;
-  const fast = "math.clamp((query.modified_move_speed - 0.5) * 2, 0, 1)";
-  const height = `query.is_sitting ? ${-drop} : (query.modified_move_speed > 0.02 ? (0.28 + 0.2 * ${fast}) * ${stride} * ${stride} : 0.08 * math.sin(query.life_time * ${((2 * 180) / Math.PI) * c.tempo}))`;
-  function legRotation(id: string) {
-    const leg = legs.get(id);
-    return leg
-      ? `query.is_sitting ? ${-leg.tuck} : (query.modified_move_speed > 0.02 ? ${-leg.stride} * ${stride} * math.min(85, ${c.swing} * (1 + 0.3 * ${fast})) : 0)`
-      : 0;
-  }
   r[`animations/${id}.json`] = json({
     format_version: "1.8.0",
     animations: {
       ...custom,
       [animation]: {
         loop: true,
-        bones: Object.fromEntries(
-          parts.map((p) => [
-            p.id,
-            {
-              position: p.parent ? undefined : [0, height, 0],
-              rotation: [
-                legRotation(p.id),
-                p.motion === "head"
-                  ? "query.target_y_rotation"
-                  : p.motion === "tail"
-                    ? wave
-                    : 0,
-                p.motion === "wing"
-                  ? `${wave} * ${Math.sign(p.at[0])} * 0.25`
-                  : 0,
-              ],
-            },
-          ]),
-        ),
+        bones: preset,
       },
     },
   });
@@ -215,23 +253,35 @@ function bedrock(
         },
       ],
     };
+  const engine = c.engine;
+  const arc = hopArc(engine?.movement);
   const components: Record<string, unknown> = {
     "minecraft:type_family": { family: [id, "mob"] },
     "minecraft:health": { value: c.health, max: c.health },
     "minecraft:collision_box": collision(c),
     "minecraft:movement": { value: c.speed },
-    "minecraft:movement.basic": {},
-    "minecraft:jump.static": {},
+    "minecraft:jump.static": arc ? { jump_power: arc.power } : {},
     "minecraft:navigation.walk": { can_path_over_water: true },
     "minecraft:physics": {},
     "minecraft:behavior.float": { priority: 0 },
-    "minecraft:behavior.random_stroll": { priority: 6 },
     "minecraft:behavior.look_at_player": { priority: 7 },
     "minecraft:loot": { table: loot },
   };
+  if (engine?.movement && arc) {
+    const delay = arc.landingDelay;
+    components["minecraft:movement.jump"] = {
+      jump_delay: { min: delay, max: delay },
+    };
+  } else components["minecraft:movement.basic"] = {};
+  if (engine?.physics?.fallDamage === false)
+    components["minecraft:damage_sensor"] = {
+      triggers: [{ cause: "fall", deals_damage: false }],
+    };
+  if (engine?.behavior?.wander !== false)
+    components["minecraft:behavior.random_stroll"] = { priority: 6 };
   if (temperament !== "Passive")
     Object.assign(components, {
-      "minecraft:attack": { damage: 3 },
+      "minecraft:attack": { damage: engine?.combat?.damage ?? 3 },
       "minecraft:behavior.melee_attack": { priority: 4 },
       "minecraft:behavior.hurt_by_target": { priority: 1 },
     });
@@ -251,12 +301,15 @@ function bedrock(
           "minecraft:is_tamed": {},
           "minecraft:sittable": {},
           "minecraft:behavior.stay_while_sitting": { priority: 1 },
-          "minecraft:behavior.follow_owner": {
-            priority: 5,
-            speed_multiplier: 1.2,
-            start_distance: 6,
-            stop_distance: 2,
-          },
+          "minecraft:behavior.follow_owner":
+            engine?.behavior?.followOwner === false
+              ? undefined
+              : {
+                  priority: 5,
+                  speed_multiplier: 1.2,
+                  start_distance: 6,
+                  stop_distance: 2,
+                },
         },
         "studio:adult": adult,
         "studio:baby": {
@@ -474,8 +527,13 @@ export function bundle(
       "Woodland-RP.mcpack": zipSync(r),
       "Woodland-BP.mcpack": zipSync(b),
     });
+  const spec = json(data);
+  if (spec.length >= 1_000_000)
+    throw new RangeError(
+      "Creature definitions exceed the Java loader limit; split this pack.",
+    );
   const files: Files = {
-    "creatures.json": json(data),
+    "creatures.json": spec,
     "studio-java.zip": zipSync(j),
   };
   if (target === "Paper") files["studio-geyser.zip"] = zipSync(r);

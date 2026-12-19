@@ -1,3 +1,9 @@
+import {
+  sampleTrack,
+  hopArc,
+  exportWarnings,
+  convertVisualHops,
+} from "./src/engine";
 import { rig, joint } from "./src/rig";
 import { Euler, Vector3 } from "three";
 import { generationState, pendingGeneration } from "./src/packs";
@@ -17,6 +23,7 @@ import {
   generateReply,
   parseReply,
   pixels,
+  sampleHop,
   sampleRotation,
   surfaceOffsets,
 } from "./src/model";
@@ -231,6 +238,37 @@ test("pose patches preserve non-animation data and reject invalid tracks", () =>
     parseReply(JSON.stringify({ message: "Done", animations }), original)
       .creature;
   assert.deepEqual(apply(clips), creatures[0]);
+  const hop = {
+    ...clip,
+    trigger: "walk",
+    seconds: 1,
+    hopHeight: 32,
+    tracks: [],
+  };
+  const hopping = apply([hop]);
+  const walk = hopping.animations![0];
+  assert.equal(sampleHop(clip, 0.5), 0);
+  assert.deepEqual(
+    [0, 0.25, 0.5, 0.75, 1, 1.5].map((t) => sampleHop(walk, t)),
+    [0, 24, 32, 24, 0, 32],
+  );
+  for (const hopHeight of [-1, 0, 65])
+    assert.throws(() => apply([{ ...hop, hopHeight }]));
+  for (const tracks of [[], [{ part: "body", frames: [[10, 0, 0]] }]]) {
+    const mob = apply([{ ...hop, tracks }]);
+    for (const bytes of [
+      unzipSync(bundle("Bedrock", [mob]))["Woodland-RP.mcpack"],
+      unzipSync(bundle("Paper", [mob]))["studio-geyser.zip"],
+    ]) {
+      const animations = json(
+        unzipSync(bytes)[`animations/${mob.id}.json`],
+      ).animations;
+      const root = animations[`animation.studio.${mob.id}.walk`].bones.body;
+      assert.deepEqual(root.position["0.50000"], [0, 32, 0]);
+      assert.deepEqual(root.position["1.00000"], [0, 0, 0]);
+      if (tracks.length) assert.deepEqual(root.rotation, [-10, 0, 0]);
+    }
+  }
   assert.deepEqual(
     parseReply(
       JSON.stringify({ message: "ok", creature: original }),
@@ -700,4 +738,163 @@ test("Paper presets split limbs even without custom clips and keep paws rigid", 
       .length,
     2,
   );
+});
+
+function hopper() {
+  return pack.parse(json(readFileSync("../shared/test/hopper.json")))
+    .creatures[0];
+}
+
+test("converting an old visual hop preserves limb tracks and unrelated settings", () => {
+  const c = hopper();
+  const walk = c.animations![0];
+  const original = {
+    ...c,
+    scale: 2,
+    tempo: 2,
+    engine: { behavior: c.engine!.behavior },
+    animations: [
+      { ...walk, hopHeight: 20 },
+      { ...walk, trigger: "run" as const, tracks: [], hopHeight: 10 },
+      { ...walk, trigger: "idle" as const, hopHeight: 2 },
+    ],
+  };
+  const converted = convertVisualHops(original)!;
+  assert.deepEqual(converted.engine.movement, {
+    type: "hop",
+    jumpHeight: 2.5,
+    hopInterval: 0.5,
+  });
+  assert.deepEqual(converted.engine.behavior, original.engine.behavior);
+  assert.deepEqual(converted.animations, [walk, original.animations[2]]);
+  assert.equal(original.animations[0].hopHeight, 20);
+  const result = parseReply(
+    JSON.stringify({ message: "Converted", ...converted }),
+    original,
+  ).creature;
+  assert.equal(convertVisualHops(result), undefined);
+  assert.deepEqual(result.parts, original.parts);
+});
+
+test("engine patches preserve the rig and reject invalid profiles and double hops", () => {
+  const c = hopper(),
+    engine = c.engine!;
+  const patch = (next: unknown) =>
+    parseReply(JSON.stringify({ message: "ok", engine: next }), c).creature;
+  assert.deepEqual(patch({}).animations, c.animations);
+  assert.deepEqual(patch(engine), c);
+  for (const invalid of [
+    { ...engine, movement: { ...engine.movement, jumpHeight: 5 } },
+    { ...engine, movement: { ...engine.movement, hopInterval: 0 } },
+    { ...engine, phases: engine.phases!.slice().reverse() },
+    { ...engine, combat: undefined },
+    { combat: { damage: -1 } },
+    { behavior: { followOwner: "yes" } },
+    { script: "invalid" },
+  ])
+    assert.throws(() => patch(invalid));
+  const walk = c.animations![0];
+  const apply = (track: unknown, hopHeight = 0) =>
+    parseReply(
+      JSON.stringify({
+        message: "ok",
+        animations: [{ ...walk, hopHeight, tracks: [track] }],
+      }),
+      c,
+    );
+  assert.throws(() => apply(walk.tracks[0], 32));
+  for (const times of [[0], [0, 0], [0.1, 0.5], [0, 1]])
+    assert.throws(() => apply({ ...walk.tracks[0], times }));
+  assert.throws(() => apply({ ...walk.tracks[0], scales: [1, 2] }));
+  assert.throws(() =>
+    apply({
+      ...walk.tracks[0],
+      offsets: [
+        [0, 0, 0],
+        [0, 1, 0],
+      ],
+    }),
+  );
+});
+
+test("timed root motion, holds and physical hop height stay independent of tempo", () => {
+  const c = hopper(),
+    [, run, air] = c.animations!;
+  assert.deepEqual(sampleTrack(run.tracks[0], 1.125), {
+    rotation: [0, 0, 45],
+    offset: [0.5, 2, 1],
+    scale: 1.25,
+  });
+  assert.deepEqual(
+    sampleTrack(run.tracks[0], 0.625),
+    sampleTrack(run.tracks[0], 0.125),
+  );
+  assert.equal(sampleTrack(air.tracks[0], 0.49).rotation[0], 0);
+  assert.equal(sampleTrack(air.tracks[0], 0.5).rotation[0], 50);
+  for (const jumpHeight of [0.25, 2.5, 4]) {
+    const arc = hopArc({ ...c.engine!.movement!, jumpHeight, hopInterval: 2 })!;
+    const heights = Array.from({ length: 41 }, (_, i) => arc.height(i / 20));
+    assert.ok(Math.abs(Math.max(...heights) - jumpHeight) < 0.00001);
+    assert.equal(heights[39], 0);
+    assert.equal(heights[40], 0);
+  }
+});
+
+test("Java preserves the profile; Bedrock and Geyser select only supported channels", () => {
+  const c = hopper();
+  const paper = unzipSync(bundle("Paper", [c]));
+  const fabric = unzipSync(
+    fabricJar(readFileSync("public/Fabric-loader.jar"), [c]),
+  );
+  assert.ok(fabric["com/longnosemonkey/CreatureEngine$Controller.class"]);
+  for (const file of [paper["creatures.json"], fabric["studio/creatures.json"]])
+    assert.deepEqual(json(file).creatures, [c]);
+  assert.deepEqual(exportWarnings("Fabric", [sample(1)]), []);
+  assert.match(
+    exportWarnings("Fabric", [c]).join(" "),
+    /model only, not collision/,
+  );
+  assert.match(exportWarnings("Paper", [c]).join(" "), /Geyser/);
+  assert.match(
+    exportWarnings("Bedrock", [c]).join(" "),
+    /without health phases/,
+  );
+  const addon = unzipSync(bundle("Bedrock", [c]));
+  const bp = unzipSync(addon["Woodland-BP.mcpack"]);
+  const entity = json(bp["entities/hopper.json"])["minecraft:entity"];
+  const components = entity.components;
+  assert.ok(components["minecraft:movement.jump"]);
+  assert.equal(components["minecraft:movement.basic"], undefined);
+  assert.ok(components["minecraft:jump.static"].jump_power > 0.42);
+  assert.equal(components["minecraft:attack"].damage, 5);
+  assert.equal(
+    components["minecraft:damage_sensor"].triggers[0].deals_damage,
+    false,
+  );
+  assert.equal(components["minecraft:behavior.random_stroll"], undefined);
+  assert.equal(
+    entity.component_groups["studio:tamed"]["minecraft:behavior.follow_owner"],
+    undefined,
+  );
+  for (const bytes of [
+    addon["Woodland-RP.mcpack"],
+    paper["studio-geyser.zip"],
+  ]) {
+    const rp = unzipSync(bytes);
+    const aliases = json(rp["entity/hopper.entity.json"])[
+      "minecraft:client_entity"
+    ].description.animations;
+    const clips = json(rp["animations/hopper.json"]).animations;
+    assert.equal(aliases.attack, undefined);
+    assert.equal(aliases.hurt, undefined);
+    assert.match(clips[aliases.walk].bones.leg.rotation[0], /move_speed/);
+    assert.deepEqual(clips[aliases.airborne].bones.leg.rotation["0.50000"], {
+      pre: [0, 0, 0],
+      post: [-50, 0, 0],
+    });
+    const body = clips[aliases.run].bones.body;
+    assert.deepEqual(body.position["0.25000"], [1, 4, -2]);
+    assert.deepEqual(body.scale["0.25000"], [1.5, 1.5, 1.5]);
+    assert.deepEqual(body.rotation["1.00000"], [0, 0, 0]);
+  }
 });

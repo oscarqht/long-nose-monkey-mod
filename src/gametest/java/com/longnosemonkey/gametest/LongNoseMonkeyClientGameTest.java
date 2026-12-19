@@ -44,6 +44,7 @@ import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.EntityTypes;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.MobCategory;
+import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.item.CreativeModeTab;
 import net.minecraft.world.item.CreativeModeTabs;
 import net.minecraft.world.item.DyeColor;
@@ -95,6 +96,79 @@ public class LongNoseMonkeyClientGameTest implements FabricClientGameTest {
 
 	// =================================================================================== flat world
 
+	private void checkHopper(ClientGameTestContext context, TestServerContext server, EntityType<StudioMob> type, BlockPos origin) {
+		var spec = StudioMob.TYPES.get(type);
+		var engine = spec.engine();
+		var start = Vec3.atBottomCenterOf(origin.offset(-5, 0, -3));
+		var mob = server.computeOnServer(s -> spawn(s.overworld(), type, start));
+		try {
+			context.waitTicks(3);
+			// Measure the actual server hitbox through takeoff, apex and landing, not the rendered model.
+			var floor = server.computeOnServer(s -> {
+				mob.getNavigation().moveTo(start.x + 10, start.y, start.z, 1);
+				return mob.getBoundingBox().minY;
+			});
+			double peak = 0;
+			for (int i = 0; i < 30; i++) {
+				context.waitTicks(1);
+				double lift = server.computeOnServer(s -> mob.getBoundingBox().minY) - floor;
+				if (peak == 0 && lift > 0) server.runOnServer(s -> mob.getNavigation().stop());
+				peak = Math.max(peak, lift);
+				if (peak > 0 && lift == 0) break;
+			}
+			this.check(Math.abs(peak - engine.movement().jumpHeight()) < .15,
+				"Studio: physical hop apex for " + spec.id() + " = " + peak + " blocks");
+			this.check(server.computeOnServer(s -> mob.onGround() && Math.abs(mob.getBoundingBox().minY - floor) < .01),
+				"Studio: hitbox lands on the ground for " + spec.id());
+			if (!engine.fallDamage()) {
+				server.runOnServer(s -> mob.snapTo(start.x, floor + 6, start.z, 0, 0));
+				context.waitTicks(25);
+				this.check(server.computeOnServer(s -> mob.onGround() && mob.getHealth() == mob.getMaxHealth()),
+					"Studio: disabled fall damage after a six-block drop for " + spec.id());
+			}
+			if (!engine.phases().isEmpty()) {
+				var phase = engine.phases().getLast();
+				server.runOnServer(s -> mob.setHealth((float)(mob.getMaxHealth() * phase.belowHealth() / 2)));
+				context.waitTicks(3);
+				this.check(server.computeOnServer(s -> mob.getAttribute(Attributes.ATTACK_DAMAGE).getBaseValue() == phase.damage()
+					&& mob.getAttribute(Attributes.MOVEMENT_SPEED).getBaseValue() == phase.speed()), "Studio: low-health stats for " + spec.id());
+				server.runOnServer(s -> mob.setHealth(mob.getMaxHealth()));
+				context.waitTicks(3);
+				this.check(server.computeOnServer(s -> mob.getAttribute(Attributes.ATTACK_DAMAGE).getBaseValue() == engine.combat().damage()
+					&& mob.getAttribute(Attributes.MOVEMENT_SPEED).getBaseValue() == spec.speed()), "Studio: restored base stats for " + spec.id());
+			}
+			if (engine.combat() != null && !spec.temperament().equals("Passive")) {
+				this.check(server.computeOnServer(s -> {
+					var target = spawn(s.overworld(), EntityTypes.PIG, mob.position().add(1, 0, 0));
+					float hp = target.getHealth();
+					mob.doHurtTarget(s.overworld(), target);
+					double dealt = hp - target.getHealth();
+					target.discard();
+					return Math.abs(dealt - Math.min(hp, engine.combat().damage())) < .001;
+				}), "Studio: melee hit deals configured damage for " + spec.id());
+			}
+			if (!engine.follows() && !engine.wanders() && !spec.tame().equals("none")) {
+				server.runOnServer(s -> {
+					mob.tame(player(s));
+					mob.setOrderedToSit(false);
+					mob.snapTo(start.x - 6, floor, start.z, 0, 0);
+					mob.setDeltaMovement(Vec3.ZERO);
+				});
+				context.waitTicks(30);
+				this.check(server.computeOnServer(s -> mob.getNavigation().isDone() && Math.abs(mob.getX() - (start.x - 6)) < .1),
+					"Studio: tamed creature stays put with follow and wander disabled for " + spec.id());
+				server.runOnServer(s -> {
+					mob.setOrderedToSit(true);
+					mob.getNavigation().moveTo(start.x, floor, start.z, 1);
+				});
+				context.waitTicks(5);
+				this.check(server.computeOnServer(s -> mob.isInSittingPose() && mob.onGround()), "Studio: sitting prevents hops for " + spec.id());
+			}
+		} finally {
+			server.runOnServer(s -> mob.discard());
+		}
+	}
+
 	private void flatWorldTests(final ClientGameTestContext context) {
 		try (TestSingleplayerContext world = context.worldBuilder().create()) {
 			TestServerContext server = world.getServer();
@@ -132,6 +206,7 @@ public class LongNoseMonkeyClientGameTest implements FabricClientGameTest {
 					mobs.forEach(StudioMob::discard);
 					return correct;
 				}), "Studio: right-click spawns " + spec.name());
+				if (spec.engine().movement() != null) this.checkHopper(context, server, entry.getKey(), origin);
 			}
 
 			// ------------------------------------------------------------------ spawn egg (real right-click)
