@@ -25,6 +25,8 @@ Wait for **Saved · Shared** before leaving. Refresh to see others’ changes. S
 
 **Basics** shows the stable spawn ID. Rename changes the display name, not this ID. Change numeric fields and press Tab or click away to apply. Width and height describe collision, not visual size. **Parts** edits a cuboid’s size, center, palette slot and motion. Positions are absolute pixel centers (16 pixels/block, +Y up, +Z forward); animation inherits the parent transform. Ask chat to add or reparent parts. **Behavior** selects food, temperament, natural spawning and a single drop. `manual` disables natural spawning and `none` disables the corresponding item action. Drag to orbit, right-drag to pan, scroll to zoom and use the focus icon to reset. The playback bar includes baby scale when breeding is enabled and Fly when wing parts exist.
 
+**Fast walk** previews the existing Walk state at higher intensity, not a new trigger. Attached parts rotate around their overlap with their parent. Keep adjoining faces touching or slightly overlapping and parent each paw to its leg. Separate decorations keep their center pivot. Existing clips use these joints automatically, so older poses may look different.
+
 ## Custom poses and loops
 
 Select a creature, then try these in chat:
@@ -70,9 +72,11 @@ Back up worlds first. Use one active studio pack per installation. Stop the game
 
 ### Paper — Java 26.3 build 277, Java runtime 25
 
+Re-export the Java and Geyser resource packs when upgrading the loader. Older Java packs may combine all limbs into one item; saved Studio creatures do not need conversion.
+
 1. Put [Paper-loader.jar](../outputs/Paper-loader.jar) in `plugins/`. For Bedrock clients install Geyser-Spigot 2.12.2 with the custom entity API (repo target build 1333); configure Floodgate as appropriate. See [plugin setup](../paper-plugin/README.md).
 2. Extract the outer [Paper sample](../outputs/Paper.zip). Put `creatures.json` and **unexpanded** `studio-geyser.zip` in `plugins/LongNoseMonkey/`. Geyser registers the latter at server load. Java players must separately enable `studio-java.zip` in `resourcepacks/` or receive it via server resource-pack distribution. The existing monkey pack alone does not include studio species. No Java client mod is needed.
-3. Restart and run `/creature mosswing` as an operator (`longnosemonkey.spawn`). `/creature` lists IDs. Use the main hand to tame; feed two nearby same-species adults to breed. The plugin uses tagged wolves for movement, world collision and persistence. Natural spawning samples matching animal spawns, not Fabric biome weights. Wolves retain sounds and some instincts; hostile targeting focuses on nearby survival players. Java uses grouped item displays with two-tick interpolation for custom clips, a static pose for uncustomized states and a separate interaction box; Geyser uses the animated resource geometry and wolf metadata. Bedrock interaction prompts, size and poses may differ.
+3. Restart and run `/creature mosswing` as an operator (`longnosemonkey.spawn`). `/creature` lists IDs. Use the main hand to tame; feed two nearby same-species adults to breed. The plugin uses tagged wolves for movement, world collision and persistence. Natural spawning samples matching animal spawns, not Fabric biome weights. Wolves retain sounds and some instincts; hostile targeting focuses on nearby survival players. Java uses grouped item displays updated every two ticks for presets and custom clips and a separate interaction box; Geyser uses the animated resource geometry and wolf metadata. Bedrock interaction prompts, size and poses may differ.
 
 ### Standalone Bedrock
 

@@ -1,5 +1,6 @@
 package com.longnosemonkey.paper;
 
+import com.longnosemonkey.CreatureRig;
 import com.longnosemonkey.CreaturePack;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -52,7 +53,7 @@ class StudioPackTest {
         assertNull(spec.clip(true, false));
         var clip = spec.clip(false, false);
         assertEquals(Math.PI/4, clip.track("body").radians(.75f, 2), .0001);
-        var poses = StudioPose.transforms(spec, clip, 20, 1);
+        var poses = StudioPose.transforms(spec, new CreatureRig(spec), clip, 20, 1, false, 0);
         assertSame(poses.get("body"), poses.get("nose"));
         var nose = poses.get("nose").transformPosition(new org.joml.Vector3f(4f/64, 4f/64, 0));
         assertEquals(0, nose.x, .0001);
@@ -61,6 +62,38 @@ class StudioPackTest {
                 json.replace("body", "other").replace("part\":\"other", "part\":\"missing")}) {
             Files.writeString(file, bad);
             assertThrows(IllegalArgumentException.class, () -> CreaturePack.load(file));
+        }
+    }
+
+    @Test void jointsStayTogetherAcrossStatesAndCustomCycles() throws Exception {
+        Path file = directory.resolve("creatures.json");
+        Files.writeString(file, """
+            {"version":1,"creatures":[{"id":"bun","name":"Bun","health":18,"speed":0.3,"width":1,"height":1,
+             "tempo":1,"swing":80,"tame":"apple","breed":"none","drop":"feather",
+             "temperament":"Neutral","habitat":"forest",
+             "parts":[{"id":"body","parent":null,"at":[0,10,0],"size":[8,8,8],"color":0,"motion":"fixed"},
+                      {"id":"leg","parent":"body","at":[2,4,0],"size":[2,4,2],"color":0,"motion":"leg"},
+                      {"id":"paw","parent":"leg","at":[2,1,0],"size":[2,2,2],"color":0,"motion":"fixed"}],
+             "animations":[{"name":"Curl","trigger":"idle","seconds":2,
+               "tracks":[{"part":"body","frames":[[0,0,45]]},{"part":"leg","frames":[[-180,0,0],[180,0,0]]},
+                         {"part":"paw","frames":[[0,60,0],[0,-60,0]]}]}]}]}
+            """);
+        var spec = CreaturePack.load(file).getFirst();
+        var rig = new CreatureRig(spec);
+        assertEquals(6.125f, rig.pivot("leg")[1]);
+        assertEquals(2.125f, rig.pivot("paw")[1]);
+        assertTrue(rig.gait(4, 32, true, 1).height() < 0);
+        assertTrue(rig.gait(4, 32, false, 1).swing() > rig.gait(4, 32, false, .5f).swing());
+        for (int tick = 0; tick <= 160; tick++) {
+            boolean sitting = tick >= 80 && tick < 120;
+            float speed = tick < 40 ? .5f : tick < 120 ? 1 : 0;
+            var poses = StudioPose.transforms(spec, rig, spec.clip(sitting, speed > 0), tick, .55f, sitting, speed);
+            for (var part : spec.parts()) {
+                if (part.parent() == null) continue;
+                var at = new org.joml.Vector3f(rig.pivot(part.id())).div(64);
+                var parent = poses.get(part.parent()).transformPosition(new org.joml.Vector3f(at));
+                assertEquals(0, parent.distance(poses.get(part.id()).transformPosition(at)), .00001);
+            }
         }
     }
 }
