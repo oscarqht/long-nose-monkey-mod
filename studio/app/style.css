@@ -431,3 +431,60 @@ header .packSelect {
     max-width: 150px;
   }
 }
+
+.properties nav button {
+  flex: 1;
+  padding: 8px 3px;
+  font-size: 12px;
+}
+.advanced details {
+  margin: 12px 0;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  padding: 10px;
+}
+.advanced summary {
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.advanced details[open] > summary {
+  color: var(--accent);
+  margin-bottom: 10px;
+}
+.advanced button,
+.arena > button {
+  margin-top: 9px;
+  background: var(--active);
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.advanced input[type="range"],
+.arena input[type="range"] {
+  padding: 0;
+  margin-inline: 0;
+  accent-color: var(--accent);
+}
+.arena input[type="checkbox"] {
+  width: auto;
+  margin: 0 8px 0 0;
+}
+.arena svg {
+  width: 100%;
+  height: auto;
+  background: var(--active);
+  margin: 12px 0;
+  border-radius: 10px;
+}
+.arena ol {
+  padding: 8px;
+  font-size: 12px;
+  list-style: none;
+  max-height: 150px;
+  overflow: auto;
+  background: var(--active);
+  border-radius: 8px;
+  line-height: 1.7;
+  overflow-wrap: anywhere;
+}

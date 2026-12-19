@@ -24,16 +24,19 @@ final class StudioController {
     private final CreatureEngine.Controller controller;
     private CreatureEngine.Phase phase;
 
-    StudioController(Spec spec, Wolf proxy) {
+    final PaperDriver driver;
+
+    StudioController(Spec spec, Wolf proxy, NamespacedKey species) {
         this.spec = spec;
         controller = new CreatureEngine.Controller(spec);
+        driver = new PaperDriver(proxy, spec, controller, species);
+        // Keep swimming physics but no hunting, begging, leaping, breeding or target goals.
         var goals = Bukkit.getMobGoals();
-        if (!spec.engine().follows()) goals.removeGoal(proxy, VanillaGoal.FOLLOW_OWNER);
-        if (!spec.engine().wanders()) goals.removeGoal(proxy, VanillaGoal.WATER_AVOIDING_RANDOM_STROLL);
-        if (spec.engine().hopOnly()) {
-            goals.removeGoal(proxy, VanillaGoal.LEAP_AT);
-            hold(proxy, true);
-        }
+        for (var goal : java.util.List.copyOf(goals.getAllGoals(proxy)))
+            if (!goal.getKey().equals(VanillaGoal.FLOAT)) goals.removeGoal(proxy, goal);
+        proxy.setSilent(true);
+        proxy.setTarget(null);
+        if (spec.engine().hopOnly()) hold(proxy, true);
         applyStats(proxy);
     }
 
@@ -48,7 +51,7 @@ final class StudioController {
 
     CreatureEngine.State state() { return state; }
 
-    // Let native goals choose a path but suppress their acceleration, not gravity or knockback.
+    // Suppress native acceleration during an engine hold, not gravity or knockback.
     void hold(Wolf mob, boolean enabled) {
         if (enabled == held) return;
         held = enabled;
@@ -102,6 +105,7 @@ final class StudioController {
         double health = mob.getHealth() / mob.getAttribute(Attribute.MAX_HEALTH).getValue();
         boolean water = mob.isInWater(), airborne = !mob.isOnGround() && !water;
         if (!engine.phases().isEmpty() && phase != engine.phase(health)) applyStats(mob);
+        if (!mob.isDead()) driver.tick(tick, health, sitting || mob.isInsideVehicle());
         var v = mob.getVelocity();
         boolean nearby = mob.getOwner() instanceof Player p && p.getWorld() == mob.getWorld()
             && p.getLocation().distanceSquared(mob.getLocation()) <= 36;

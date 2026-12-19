@@ -54,7 +54,7 @@ async function run() {
         ? "invalid"
         : calls === 3
           ? JSON.stringify({
-              message: "Added a looping tilt and a seated bow.",
+              message: "Added a looping tilt, a seated bow and an attack snap.",
               animations: [
                 {
                   name: "Curious tilt",
@@ -75,6 +75,20 @@ async function run() {
                   trigger: "sit",
                   seconds: 1,
                   tracks: [{ part: "head", frames: [[35, 0, 0]] }],
+                },
+                {
+                  name: "Snap",
+                  trigger: "attack",
+                  seconds: 1,
+                  tracks: [
+                    {
+                      part: "head",
+                      frames: [
+                        [-20, 0, 0],
+                        [30, 0, 0],
+                      ],
+                    },
+                  ],
                 },
               ],
             })
@@ -202,7 +216,7 @@ async function run() {
       "PASS real Next route, fixture model fallback, image, SSE, non-stream refinement and history",
     );
     await send(
-      "Tilt the head from side to side when idle, and hold a bow while sitting.",
+      "Tilt the head when idle, hold a bow while sitting and snap forward when attacking.",
     );
     await page
       .locator(".clip-name")
@@ -282,6 +296,96 @@ async function run() {
     await page.waitForFunction(
       () => document.querySelectorAll(".assistant").length === 4,
     );
+    await click("Behavior");
+    await page.getByLabel("Temperament").selectOption("Neutral");
+    await click("Add health phase");
+    const group = (title: string) =>
+      page.locator(".advanced summary").filter({ hasText: title }).click();
+    await group("Personality");
+    await page.getByLabel(/Curiosity/).press("End");
+    await group("Conditional rules");
+    await click("Add rule");
+    await group("1. health below");
+    const applies = page.getByRole("combobox", { name: "Applies to" });
+    const when = page.getByRole("combobox", { name: "When", exact: true });
+    await applies.selectOption("Wild");
+    await when.selectOption("tamed");
+    await when.selectOption("health_below");
+    assert.equal(await applies.inputValue(), "Any");
+    await group("Projectiles");
+    await click("Add projectile");
+    await group("Attacks");
+    await click("Add attack");
+    await group("strike_1");
+    await click("Add health phase");
+    const phase = page.getByRole("combobox", {
+      name: "Health phase",
+      exact: true,
+    });
+    await phase.selectOption("2");
+    await page.getByText("Unlink attacks before removing phase 2.").waitFor();
+    await click("Remove phase 1");
+    assert.equal(await phase.inputValue(), "1");
+    await phase.selectOption("");
+    const linked = page.getByRole("combobox", {
+      name: "Projectile",
+      exact: true,
+    });
+    await linked.selectOption("bolt_1");
+    await group("bolt_1 · straight");
+    await page.getByText("Unlink attacks before removing.").waitFor();
+    await page.getByLabel("Projectile ID").fill("ice");
+    await page.keyboard.press("Tab");
+    assert.equal(await linked.inputValue(), "ice");
+    await page.setViewportSize({ width: 390, height: 844 });
+    assert.ok(
+      await page
+        .locator(".advanced")
+        .evaluate((el) => el.scrollWidth <= el.clientWidth + 1),
+    );
+    await page.getByText("Saved · Shared").waitFor();
+    await page.reload();
+    await page.getByRole("heading", { name: "Moonwing" }).waitFor();
+    await click("Simulate");
+    const arena = page.locator(".arena");
+    await arena.getByText("APPROACH", { exact: true }).waitFor();
+    assert.ok(
+      await arena.evaluate((el) => el.scrollWidth <= el.clientWidth + 1),
+    );
+    await arena.locator("h4").first().scrollIntoViewIfNeeded();
+    await shot("simulation-narrow");
+    await page.setViewportSize(viewport);
+    const barrier = arena.getByLabel(/Midpoint obstacle/);
+    await barrier.press("End");
+    assert.ok(
+      await arena.getByRole("button", { name: /Sight blocked/ }).isDisabled(),
+    );
+    await barrier.press("Home");
+    const fire = arena.getByRole("button", { name: /strike_1.*damage/ });
+    const snap = page
+      .locator(".clip-name")
+      .filter({ hasText: "Snap · One shot" });
+    await fire.click();
+    await snap.waitFor();
+    await arena.getByText(/strike_1 hit/).waitFor();
+    await arena.getByRole("button", { name: "Pause", exact: true }).click();
+    assert.ok(await arena.locator("polyline").getAttribute("points"));
+    await arena.getByLabel(/Health/).press("Home");
+    await arena.getByText("FLEE", { exact: true }).waitFor();
+    await arena.getByText(/Phase 1 · Speed/).waitFor();
+    await click("Step 1t");
+    await shot("simulation");
+    await arena.getByRole("button", { name: "Reset", exact: true }).click();
+    assert.equal(await arena.locator("polyline").getAttribute("points"), "");
+    await arena.getByLabel(/Health/).press("End");
+    await arena.getByText(/Phase 0 · Speed/).waitFor();
+    await snap.waitFor({ state: "hidden" });
+    await fire.click();
+    await snap.waitFor();
+    await arena.getByRole("button", { name: "Reset", exact: true }).click();
+    console.log(
+      "PASS saved rules and projectile links, phase remapping, narrow panels, flight and repeated attack cues",
+    );
     await click("Basics");
     await page.getByLabel("Health").fill("42");
     await page.keyboard.press("Tab");
@@ -311,8 +415,24 @@ async function run() {
         const raw = strFromU8(
           files[name === "Fabric" ? "studio/creatures.json" : "creatures.json"],
         );
+        const { engine } = JSON.parse(raw).creatures[0];
+        assert.equal(engine.personality.curiosity, 1);
+        assert.deepEqual(engine.rules[0], {
+          when: "health_below",
+          action: "flee",
+          priority: 50,
+          belowHealth: 0.3,
+        });
+        assert.equal(engine.attacks[0].projectile, "ice");
+        assert.equal(engine.projectiles[0].id, "ice");
+        assert.equal(engine.phases.length, 1);
         assert.equal(JSON.parse(raw).creatures[0].health, 42);
-        assert.equal(JSON.parse(raw).creatures[0].animations.length, 2);
+        assert.deepEqual(
+          JSON.parse(raw).creatures[0].animations.map(
+            (clip: { trigger: string }) => clip.trigger,
+          ),
+          ["idle", "sit", "attack"],
+        );
         assert.ok(!raw.includes("fixture-only"));
       } else assert.ok(files["Woodland-BP.mcpack"]);
     }

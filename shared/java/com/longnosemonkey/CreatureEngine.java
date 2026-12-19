@@ -3,11 +3,14 @@ package com.longnosemonkey;
 import com.longnosemonkey.CreaturePack.Clip;
 import com.longnosemonkey.CreaturePack.Spec;
 import java.util.List;
+import java.util.Map;
 import static com.longnosemonkey.CreaturePack.check;
 
 /** Platform-independent policy. The adapters supply native navigation and collision. */
-public record CreatureEngine(Movement movement, Physics physics, Combat combat, Behavior behavior, List<Phase> phases, List<CreatureEvents.Rule> events) {
-    static final CreatureEngine DEFAULT = new CreatureEngine(null, null, null, null, List.of(), List.of());
+public record CreatureEngine(Movement movement, Physics physics, Combat combat, Behavior behavior, List<Phase> phases, List<CreatureEvents.Rule> events,
+                             Map<String, Double> personality, List<CreatureBrain.Rule> rules,
+                             List<CreatureCombat.Attack> attacks, List<CreatureCombat.Projectile> projectiles) {
+    static final CreatureEngine DEFAULT = new CreatureEngine(null, null, null, null, List.of(), List.of(), null, null, null, null);
     public record Movement(String type, double jumpHeight, double hopInterval, Double distance,
                            Double preparation, Double recovery, Double airSteering, Boolean avoidObstacles) {
         public Movement {
@@ -29,7 +32,14 @@ public record CreatureEngine(Movement movement, Physics physics, Combat combat, 
     public record Behavior(Boolean followOwner, Boolean wander) { }
     public record Phase(double belowHealth, double speed, Double damage) { }
 
+    public boolean directed() { return !personality.isEmpty() || !rules.isEmpty() || !attacks.isEmpty(); }
     public CreatureEngine {
+        personality = personality == null ? Map.of() : Map.copyOf(personality);
+        personality.forEach((k,v) -> check(CreatureBrain.TRAITS.contains(k) && v >= 0 && v <= 1));
+        rules = rules == null ? List.of() : List.copyOf(rules);
+        attacks = attacks == null ? List.of() : List.copyOf(attacks);
+        projectiles = projectiles == null ? List.of() : List.copyOf(projectiles);
+        check(rules.size() <= 16 && attacks.size() <= 12 && projectiles.size() <= 8);
         events = events == null ? List.of() : List.copyOf(events);
         if (physics != null) check(physics.fallDamage != null);
         if (combat != null) check(combat.damage != null && combat.damage >= 0 && combat.damage <= 100);

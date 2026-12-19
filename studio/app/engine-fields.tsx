@@ -1,3 +1,4 @@
+import AdvancedFields from "./advanced-fields";
 import EventFields from "./event-fields";
 import { convertVisualHops } from "../src/engine";
 import type { Creature } from "../src/model";
@@ -59,6 +60,16 @@ export default function EngineFields({
     );
   }
   const conversion = convertVisualHops(c);
+  function removePhase(index: number) {
+    change({
+      phases: phases.filter((_, j) => j !== index),
+      attacks: c.engine?.attacks?.map((a) =>
+        a.phase !== undefined && a.phase > index + 1
+          ? { ...a, phase: a.phase - 1 }
+          : a,
+      ),
+    });
+  }
   const lastThreshold = phases.at(-1)?.belowHealth ?? 1;
   const setPhase = (i: number, patch: Partial<(typeof phases)[number]>) =>
     change({
@@ -190,62 +201,59 @@ export default function EngineFields({
         value("Melee damage", combat?.damage, 0, 100, (damage) =>
           change({ combat: { damage } }),
         )}
-      {combat && (
-        <>
-          <h4>Health phases</h4>
-          <small>
-            Fabric and Paper only. Set up to four thresholds, highest first.
-            Healing restores the earlier stats.
-          </small>
-          {phases.map((p, i) => (
-            <div key={i}>
-              {value(
-                "Below health (%)",
-                +(p.belowHealth * 100).toFixed(8),
-                1,
-                99,
-                (n) => setPhase(i, { belowHealth: n / 100 }),
-              )}
-              <div className="row">
-                {value("Phase speed", p.speed, 0.05, 0.6, (speed) =>
-                  setPhase(i, { speed }),
-                )}
-                {value("Phase damage", p.damage, 0, 100, (damage) =>
-                  setPhase(i, { damage }),
-                )}
-              </div>
-              <button
-                onClick={() =>
-                  change({ phases: phases.filter((_, j) => i !== j) })
-                }
-              >
-                Remove phase {i + 1}
-              </button>
-            </div>
-          ))}
-          {phases.length < 4 && lastThreshold > 0.01 && (
-            <button
-              onClick={() =>
-                change({
-                  phases: [
-                    ...phases,
-                    {
-                      belowHealth: Math.max(
-                        0.01,
-                        Math.floor(lastThreshold * 50) / 100,
-                      ),
-                      speed: c.speed,
-                      damage: combat.damage,
-                    },
-                  ],
-                })
-              }
-            >
-              Add health phase
-            </button>
+      <h4>Health phases</h4>
+      <small>
+        All platforms. Set up to four thresholds, highest first. Healing
+        restores the earlier stats. Phase damage applies to basic melee, not
+        custom attacks.
+      </small>
+      {phases.map((p, i) => (
+        <div key={i}>
+          {value(
+            "Below health (%)",
+            +(p.belowHealth * 100).toFixed(8),
+            1,
+            99,
+            (n) => setPhase(i, { belowHealth: n / 100 }),
           )}
-        </>
+          <div className="row">
+            {value("Phase speed", p.speed, 0.05, 0.6, (speed) =>
+              setPhase(i, { speed }),
+            )}
+            {value("Phase damage", p.damage, 0, 100, (damage) =>
+              setPhase(i, { damage }),
+            )}
+          </div>
+          {c.engine?.attacks?.some((a) => a.phase === i + 1) ? (
+            <small>Unlink attacks before removing phase {i + 1}.</small>
+          ) : (
+            <button onClick={() => removePhase(i)}>Remove phase {i + 1}</button>
+          )}
+        </div>
+      ))}
+      {phases.length < 4 && lastThreshold > 0.01 && (
+        <button
+          onClick={() =>
+            change({
+              combat: combat ?? { damage: 3 },
+              phases: [
+                ...phases,
+                {
+                  belowHealth: Math.max(
+                    0.01,
+                    Math.floor(lastThreshold * 50) / 100,
+                  ),
+                  speed: c.speed,
+                  damage: combat?.damage ?? 3,
+                },
+              ],
+            })
+          }
+        >
+          Add health phase
+        </button>
       )}
+      <AdvancedFields c={c} change={change} />
       <EventFields key={c.id} c={c} save={(events) => change({ events })} />
       {c.engine && (
         <button onClick={() => edit({ engine: undefined })}>

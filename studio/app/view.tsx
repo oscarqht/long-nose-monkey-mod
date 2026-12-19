@@ -11,7 +11,13 @@ import {
   surfaceOffsets,
 } from "../src/model";
 import { PersonStanding, Grid2x2, Sun, Focus, Play, Pause } from "lucide-react";
-export default function View({ c }: { c: Creature }) {
+export default function View({
+  c,
+  cue,
+}: {
+  c: Creature;
+  cue?: { trigger: string };
+}) {
   const ref = useRef<HTMLDivElement>(null),
     [mode, set] = useState("Idle"),
     [baby, age] = useState(false),
@@ -21,6 +27,7 @@ export default function View({ c }: { c: Creature }) {
     [bright, light] = useState(true),
     reset = useRef(() => {}),
     state = useRef({ mode, baby, playing, grid, bright });
+  const restart = useRef(false);
   const previous = useRef(c.animations);
   const motion = useRef(c.engine?.movement);
   const label = (trigger: string) =>
@@ -43,6 +50,13 @@ export default function View({ c }: { c: Creature }) {
     previous.current = c.animations;
     motion.current = c.engine?.movement;
   }, [c.animations, c.engine?.movement]);
+  useEffect(() => {
+    if (cue && c.animations?.some((a) => a.trigger === cue.trigger)) {
+      restart.current = true;
+      set(label(cue.trigger));
+      play(true);
+    }
+  }, [cue]);
   const trigger = (action: string) =>
     action === "Fast walk"
       ? c.animations?.some((a) => a.trigger === "run")
@@ -241,7 +255,8 @@ export default function View({ c }: { c: Creature }) {
         t += dt * c.tempo;
         phase += dt * c.tempo * 7 * (fast ? 1.45 : 1);
       }
-      if (mode !== previousMode) {
+      if (mode !== previousMode || restart.current) {
+        restart.current = false;
         blend = previousMode && playing ? 0 : 1;
         previousMode = mode;
         startY = root.position.y;

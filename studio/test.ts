@@ -1,4 +1,12 @@
 import {
+  advance,
+  arena,
+  initial,
+  inspectArena,
+  hopTest,
+} from "./src/simulation";
+import Simulation from "./app/simulation";
+import {
   sampleTrack,
   hopArc,
   exportWarnings,
@@ -17,7 +25,7 @@ import EngineFields from "./app/engine-fields";
 import View from "./app/view";
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
-import { unzipSync, strFromU8 } from "fflate";
+import { unzipSync, strFromU8, zipSync } from "fflate";
 import { decode } from "fast-png";
 import {
   dimensions,
@@ -870,7 +878,7 @@ test("Java preserves the profile; Bedrock and Geyser select only supported chann
   assert.match(exportWarnings("Paper", [c]).join(" "), /Geyser/);
   assert.match(
     exportWarnings("Bedrock", [c]).join(" "),
-    /without health phases/,
+    /native health phases/,
   );
   const addon = unzipSync(bundle("Bedrock", [c]));
   const bp = unzipSync(addon["Woodland-BP.mcpack"]);
@@ -880,6 +888,71 @@ test("Java preserves the profile; Bedrock and Geyser select only supported chann
   assert.equal(components["minecraft:movement.basic"], undefined);
   assert.ok(components["minecraft:jump.static"].jump_power > 0.42);
   assert.equal(components["minecraft:attack"].damage, 5);
+  assert.equal(
+    components["minecraft:behavior.melee_attack"].on_attack.event,
+    "studio:attack",
+  );
+  assert.equal(
+    components["minecraft:damage_sensor"].triggers[1].on_damage.event,
+    "studio:hurt",
+  );
+  assert.deepEqual(
+    components["minecraft:damage_sensor"].triggers[1].on_damage.filters,
+    {
+      test: "has_damage",
+      subject: "self",
+      operator: "!=",
+      value: "fall",
+    },
+  );
+  assert.equal(entity.description.properties["studio:hurt"].client_sync, true);
+  const key = entity.description.animations.health;
+  const bands = json(bp["animation_controllers/hopper.health.json"])
+    .animation_controllers[key].states;
+  // Follow the actual exported conditions through a skipped band and full healing.
+  let state = "default";
+  for (const [hp, expected] of [
+    [40, 0],
+    [8, 2],
+    [12, 1],
+    [24, 0],
+    [17, 1],
+    [40, 0],
+  ]) {
+    const matches: string[] = [];
+    for (const transition of bands[state].transitions) {
+      const [dest, condition] = Object.entries<string>(transition)[0];
+      const eligible = condition.split(" && ").every((term) => {
+        const match =
+          /^\(query\.health \/ query\.max_health\) (<|>=) ([\d.]+)$/.exec(term);
+        assert.ok(match, term);
+        return match[1] === "<"
+          ? hp / 40 < Number(match[2])
+          : hp / 40 >= Number(match[2]);
+      });
+      if (eligible) matches.push(dest);
+    }
+    assert.deepEqual(matches, [`phase_${expected}`]);
+    state = matches[0];
+    assert.deepEqual(bands[state].on_entry, [`@s studio:${state}`]);
+    assert.deepEqual(entity.events[`studio:${state}`].add.component_groups, [
+      `studio:${state}`,
+    ]);
+  }
+  assert.match(bands.phase_2.transitions[0].phase_0, />= 0.6/);
+  assert.match(bands.phase_0.transitions[1].phase_2, /< 0.3/);
+  assert.equal(
+    entity.component_groups["studio:phase_2"]["minecraft:attack"].damage,
+    10,
+  );
+  assert.equal(
+    entity.component_groups["studio:phase_0"]["minecraft:movement"].value,
+    c.speed,
+  );
+  assert.deepEqual(entity.events["studio:phase_0"].remove.component_groups, [
+    "studio:phase_1",
+    "studio:phase_2",
+  ]);
   assert.equal(
     components["minecraft:damage_sensor"].triggers[0].deals_damage,
     false,
@@ -903,8 +976,36 @@ test("Java preserves the profile; Bedrock and Geyser select only supported chann
       assert.equal(clips[aliases.hurt].loop, false);
       assert.match(clips[aliases.walk].bones.leg.rotation[0], /movement_state/);
     } else {
-      assert.equal(aliases.attack, undefined);
-      assert.equal(aliases.hurt, undefined);
+      assert.equal(clips[aliases.attack].loop, false);
+      assert.equal(clips[aliases.hurt].loop, false);
+      assert.equal(clips[aliases.attack].anim_time_update, undefined);
+      const { states } = json(rp["animation_controllers/hopper.json"])
+        .animation_controllers[aliases.playback];
+      const scripts = json(rp["entity/hopper.entity.json"])[
+        "minecraft:client_entity"
+      ].description.scripts;
+      for (const trigger of ["hurt", "attack"]) {
+        const property = `query.property('studio:${trigger}')`;
+        assert.ok(
+          scripts.initialize.includes(
+            `variable.last_${trigger} = ${property};`,
+          ),
+        );
+        assert.equal(
+          entity.events[`studio:${trigger}`].set_property[`studio:${trigger}`],
+          `math.mod(${property} + 1, 256)`,
+        );
+        assert.equal(
+          states[`${trigger}_again`].transitions.at(-2)[trigger],
+          `${property} != variable.last_${trigger}`,
+        );
+      }
+      assert.match(states.attack.transitions[0].hurt, /studio:hurt/);
+      assert.match(states.attack.transitions[1].attack_again, /studio:attack/);
+      assert.equal(
+        states.hurt.transitions.at(-1).default,
+        "query.all_animations_finished",
+      );
       assert.match(clips[aliases.walk].bones.leg.rotation[0], /move_speed/);
     }
     assert.deepEqual(clips[aliases.airborne].bones.leg.rotation["0.50000"], {
@@ -1028,7 +1129,7 @@ test("Geyser keeps one-based clip IDs, interruption states and the server clock"
   const standalone = unzipSync(
     unzipSync(bundle("Bedrock", [c]))["Woodland-RP.mcpack"],
   );
-  assert.equal(standalone["animation_controllers/hopper.json"], undefined);
+  assert.ok(standalone["animation_controllers/hopper.json"]);
   assert.doesNotMatch(
     strFromU8(standalone["entity/hopper.entity.json"]),
     /custom_bounce|studio:action/,
@@ -1038,4 +1139,160 @@ test("Geyser keeps one-based clip IDs, interruption states and the server clock"
     /hop-only.*event rules/,
   );
   assert.doesNotMatch(exportWarnings("Paper", [c]).join(" "), /omit/);
+});
+
+function frostbun() {
+  return pack.parse(json(readFileSync("../shared/test/frostbun.json")))
+    .creatures[0];
+}
+test("movesets survive AI replies and Java export; invalid references fail closed", () => {
+  const c = frostbun(),
+    e = c.engine!,
+    a = e.attacks![2],
+    p = e.projectiles![0];
+  const reply = (engine: unknown) =>
+    parseReply(JSON.stringify({ message: "ok", engine }), hopper()).creature
+      .engine;
+  assert.deepEqual(reply(e), e);
+  for (const patch of [
+    { personality: { courage: 2 } },
+    { rules: [{ when: "player_holds", action: "attack" }] },
+    { attacks: [a, a] },
+    { projectiles: [] },
+    { projectiles: [{ ...p, origin: "missing" }] },
+    { projectiles: [{ ...p, lifetime: 201 }] },
+    { attacks: [{ ...a, phase: 3 }] },
+    { attacks: [{ ...a, animation: "idle" }] },
+    { attacks: [{ ...a, windup: -1 }] },
+  ])
+    assert.throws(() => reply({ ...e, ...patch }));
+  const paper = bundle("Paper", [c]);
+  const files = unzipSync(paper);
+  assert.deepEqual(json(files["creatures.json"]).creatures, [c]);
+  const addon = bundle("Bedrock", [c]);
+  const packs = unzipSync(addon);
+  for (const [bytes, type] of [
+    [packs["Woodland-BP.mcpack"], "data"],
+    [packs["Woodland-RP.mcpack"], "resources"],
+    [files["studio-geyser.zip"], "resources"],
+  ] as const) {
+    const { header } = json(unzipSync(bytes)["manifest.json"]);
+    assert.equal(header.name, `Frostbun ${type}`);
+  }
+  const fabric = fabricJar(readFileSync("public/Fabric-loader.jar"), [c]);
+  const jar = unzipSync(fabric);
+  assert.ok(jar["com/longnosemonkey/CreatureCombat.class"]);
+  const legacy = zipSync({
+    "fabric.mod.json": jar["fabric.mod.json"],
+    "com/longnosemonkey/StudioMob.class":
+      jar["com/longnosemonkey/StudioMob.class"],
+  });
+  assert.throws(() => fabricJar(legacy, [c]), /outdated Fabric loader/);
+  assert.deepEqual(json(jar["studio/creatures.json"]).creatures, [c]);
+  if (process.env.SAMPLES) {
+    const prefix = "../outputs/frostbun/Frostbun-";
+    writeFileSync(prefix + "Fabric.jar", fabric);
+    writeFileSync(prefix + "Paper.zip", paper);
+    writeFileSync(prefix + "Bedrock.mcaddon", addon);
+  }
+  assert.match(
+    exportWarnings("Bedrock", [c]).join(" "),
+    /timed attacks and projectiles/,
+  );
+  assert.match(
+    renderToStaticMarkup(createElement(Simulation, { c, preview: () => {} })),
+    /Event inspector/,
+  );
+});
+test("arena resolves interruptions, attack priority and projectile contact, not animation hits", () => {
+  const c = frostbun();
+  const view = (patch: Partial<typeof arena>) =>
+    inspectArena(c, { ...arena, ...patch }, initial());
+  assert.equal(view({}).action, "approach");
+  assert.equal(view({ approaching: true }).action, "flee");
+  assert.equal(view({ kind: "monster" }).action, "flee");
+  assert.equal(view({ hp: 30, attacked: true }).selected?.id, "burst");
+  assert.equal(view({ hp: 29, attacked: true }).action, "flee");
+  assert.equal(view({ distance: 1 }).selected?.id, "kick");
+  const env = { ...arena, distance: 8, attacked: true };
+  let s = advance(c, env, initial());
+  assert.equal(s.pending?.a.id, "frostball");
+  assert.equal(advance(c, { ...env, hp: 10 }, s).pending, null);
+  for (let i = 0; i < 8; i++) s = advance(c, env, s);
+  assert.equal(s.dummy, 100);
+  assert.ok(s.path.length > 2);
+  for (let i = 0; i < 5; i++) s = advance(c, env, s);
+  assert.equal(s.dummy, 94);
+  assert.equal(hopTest(c, 2)?.clears, true);
+  assert.equal(hopTest(c, 3)?.clears, false);
+  assert.equal(view({ obstacle: 3 }).options[0].blocked, "Sight blocked");
+  // Raise a wall while the first shot is already flying.
+  let blocked = initial();
+  for (let i = 0; i < 4; i++) blocked = advance(c, env, blocked);
+  for (let i = 0; i < 12; i++)
+    blocked = advance(c, { ...env, obstacle: 3 }, blocked);
+  assert.equal(blocked.dummy, 100);
+  assert.match(blocked.log.join(" "), /blocked/);
+});
+
+test("zero recovery follows contact, even on a previous move’s recovery tick", () => {
+  const c = frostbun(),
+    env = { ...arena, distance: 1, attacked: true };
+  const kick = c.engine!.attacks![0];
+  function secondTick(windup: number, recovery: number) {
+    c.engine!.attacks = [
+      { ...kick, windup, recovery },
+      { ...kick, id: "instant", windup: 0, recovery: 0 },
+    ];
+    return advance(c, env, advance(c, env, initial()))
+      .log.filter((line) => line.startsWith("2t"))
+      .reverse();
+  }
+  assert.deepEqual(secondTick(1, 0), [
+    "2t · kick hit · 4 damage",
+    "2t · Recovery complete",
+  ]);
+  assert.deepEqual(secondTick(0, 1), [
+    "2t · Recovery complete",
+    "2t · instant wind-up · 0t",
+    "2t · instant hit · 4 damage",
+    "2t · Recovery complete",
+  ]);
+});
+
+test("arena releases invalid holds and matches Java recovery boundaries", () => {
+  const c = frostbun();
+  const held = advance(c, { ...arena, approaching: true }, initial());
+  assert.equal(inspectArena(c, arena, held).action, "flee");
+  assert.equal(
+    inspectArena(c, { ...arena, tamed: true }, held).action,
+    "approach",
+  );
+  const env = { ...arena, hp: 40, distance: 1, attacked: true };
+  let s = advance(c, env, initial());
+  assert.equal(s.pending?.a.id, "burst");
+  assert.equal(advance(c, { ...env, hp: 100 }, s).dummy, 100);
+  assert.notEqual(
+    inspectArena(c, { ...env, kind: "friend" }, s).action,
+    "attack",
+  );
+  assert.notEqual(inspectArena(c, env, { ...s, dummy: 0 }).action, "attack");
+  for (let t = 2; t <= 11; t++) s = advance(c, env, s);
+  assert.equal(s.dummy, 87);
+  assert.equal(s.sequence, 2);
+  assert.deepEqual(
+    s.log.filter((line) => line.endsWith("Recovery complete")),
+    ["11t · Recovery complete", "4t · Recovery complete"],
+  );
+  assert.equal(s.ready.kick, 24);
+  const basic = hopper();
+  assert.equal(
+    inspectArena(basic, { ...env, hp: 20 }, initial()).selected?.damage,
+    10,
+  );
+  assert.equal(inspectArena(basic, env, initial()).selected?.damage, 7);
+  assert.equal(
+    inspectArena(basic, { ...env, hp: 100 }, initial()).selected?.damage,
+    5,
+  );
 });

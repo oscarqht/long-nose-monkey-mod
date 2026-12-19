@@ -17,6 +17,7 @@ import org.joml.Vector3f;
 public final class StudioProbe extends JavaPlugin implements Listener {
     private World world;
     private Wolf wolf;
+    private Cow dummy;
     private Location last;
     private Interaction trackedHit;
     private Player viewer;
@@ -77,7 +78,26 @@ public final class StudioProbe extends JavaPlugin implements Listener {
         // Give the late client time to connect during the six-second pet reaction.
         int combat = tick - (viewer == null ? 0 : 90);
         if (combat > 161) {
-            check(!trackedHit.isValid() && world.getEntitiesByClass(ItemDisplay.class).isEmpty(), "despawn cleanup");
+            if (combat == 162) {
+                check(!trackedHit.isValid() && world.getEntitiesByClass(ItemDisplay.class).isEmpty(), "despawn cleanup");
+                wolf = world.spawn(new Location(world, 2.5, 100, 4.5), Wolf.class, w -> {
+                    w.getPersistentDataContainer().set(new NamespacedKey("longnosemonkey", "studio"), PersistentDataType.STRING, "frostbun");
+                    w.getAttribute(Attribute.MAX_HEALTH).setBaseValue(40);
+                    w.setHealth(40);
+                });
+                dummy = world.spawn(new Location(world, 10.5, 100, 4.5), Cow.class, c -> c.setAI(false));
+            }
+            if (combat == 164) {
+                check(wolf.isSilent(), "engine owns proxy");
+                wolf.damage(1, dummy);
+            }
+            if (combat == 170) check(dummy.getHealth() == 10, "no hitscan damage");
+            if (combat < 180) return;
+            check(dummy.getHealth() == 4 && dummy.hasPotionEffect(org.bukkit.potion.PotionEffectType.SLOWNESS),
+                  "single frostball impact, hp=" + dummy.getHealth());
+            getLogger().info("METRICS Frostbun impact HP=" + dummy.getHealth());
+            dummy.remove();
+            wolf.remove();
             done = true;
             getLogger().info("PROBE_PASS");
             return;

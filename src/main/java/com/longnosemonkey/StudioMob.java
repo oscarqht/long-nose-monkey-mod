@@ -68,15 +68,18 @@ public final class StudioMob extends TamableAnimal {
         super.defineSynchedData(builder);
         builder.define(ACTION, 0);
     }
+    private final FabricDriver driver;
     private CreatureEngine.Phase phase;
     private boolean initialized;
 
     private StudioMob(EntityType<? extends StudioMob> type, Level world) {
         super(type, world);
         controller = new CreatureEngine.Controller(spec());
+        driver = spec().engine().directed() ? new FabricDriver(this, spec(), controller) : null;
     }
     @Override protected void customServerAiStep(ServerLevel level) {
         super.customServerAiStep(level);
+        if (driver != null) driver.tick();
         var engine = spec().engine();
         var v = getDeltaMovement();
         var owner = getOwner();
@@ -120,7 +123,7 @@ public final class StudioMob extends TamableAnimal {
     @Override public void travel(Vec3 input) { super.travel(hold() ? Vec3.ZERO : input); }
     @Override public void jumpFromGround() { if (!hold()) super.jumpFromGround(); }
     @Override public boolean shouldTryTeleportToOwner() {
-        return !spec().engine().hopOnly() && super.shouldTryTeleportToOwner();
+        return !spec().engine().directed() && !spec().engine().hopOnly() && super.shouldTryTeleportToOwner();
     }
     private void effects(ServerLevel level) {
         controller.events.drain(tickCount, a -> {
@@ -180,6 +183,7 @@ public final class StudioMob extends TamableAnimal {
         goalSelector.addGoal(0, new FloatGoal(this));
         goalSelector.addGoal(1, new SitWhenOrderedToGoal(this));
         goalSelector.addGoal(2, new BreedGoal(this, 1));
+        if (spec().engine().directed()) return;
         goalSelector.addGoal(3, new MeleeAttackGoal(this, 1.2, true));
         if (spec().engine().follows()) goalSelector.addGoal(4, new FollowOwnerGoal(this, 1.1, 8, 2));
         if (spec().engine().wanders()) goalSelector.addGoal(5, new WaterAvoidingRandomStrollGoal(this, .9));

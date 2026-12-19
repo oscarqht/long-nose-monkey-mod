@@ -13,12 +13,17 @@ import {
 } from "./model";
 type Files = Record<string, Uint8Array>;
 const json = (x: unknown) => strToU8(JSON.stringify(x));
-function manifest(type: string, uuid: string, dependency?: string) {
+function manifest(
+  name: string,
+  type: string,
+  uuid: string,
+  dependency?: string,
+) {
   const version = [1, 0, 0];
   return json({
     format_version: 2,
     header: {
-      name: "Woodland " + type,
+      name: `${name} ${type}`,
       description: "Creature Studio",
       uuid,
       version,
@@ -107,7 +112,19 @@ function bedrock(
   );
   const custom: Record<string, unknown> = {};
   const aliases: Record<string, string> = { move: animation };
-  for (const clip of geyser ? (c.animations ?? []) : clips) {
+  const signals = (["hurt", "attack"] as const).filter(
+    (name) =>
+      !geyser &&
+      (name !== "attack" || temperament !== "Passive") &&
+      c.animations?.some((a) => a.trigger === name),
+  );
+  const exported = (c.animations ?? []).filter(
+    (a) =>
+      geyser ||
+      !reaction(a.trigger) ||
+      signals.some((name) => name === a.trigger),
+  );
+  for (const clip of exported) {
     const key = animation + "." + clip.trigger;
     aliases[clip.trigger] = key;
     const duration = +(clip.seconds / c.tempo).toFixed(5);
@@ -154,7 +171,7 @@ function bedrock(
     custom[key] = {
       loop: !reaction(clip.trigger),
       animation_length: duration,
-      ...(reaction(clip.trigger)
+      ...(geyser && reaction(clip.trigger)
         ? { anim_time_update: `${property("action_ticks")} / 20.0` }
         : {}),
       bones: channels,
@@ -203,6 +220,57 @@ function bedrock(
     aliases.playback = key;
     animate = ["playback"];
   }
+  // Standalone packs use native server events, not Geyser's action clock. Two
+  // alternating states restart the same clip without looping while a flag is set.
+  const properties: Record<string, unknown> = {},
+    nativeEvents: Record<string, unknown> = {};
+  if (signals.length) {
+    const key = `controller.animation.studio.${id}`;
+    const states: Record<string, unknown> = {};
+    const mark = signals.map(
+      (name) => `variable.last_${name} = ${property(name)};`,
+    );
+    const transitions = (current = "") =>
+      signals
+        .filter((name) => name === "hurt" || !current.startsWith("hurt"))
+        .map((name) => ({
+          [current === name ? name + "_again" : name]:
+            `${property(name)} != variable.last_${name}`,
+        }));
+    states.default = { animations: animate, transitions: transitions() };
+    for (const name of signals) {
+      properties[`studio:${name}`] = {
+        type: "int",
+        range: [0, 255],
+        default: 0,
+        client_sync: true,
+      };
+      nativeEvents[`studio:${name}`] = {
+        set_property: {
+          [`studio:${name}`]: `math.mod(${property(name)} + 1, 256)`,
+        },
+      };
+      for (const state of [name, name + "_again"])
+        states[state] = {
+          on_entry: mark,
+          animations: [name],
+          transitions: [
+            ...transitions(state),
+            { default: "query.all_animations_finished" },
+          ],
+          // Drop an attack that arrived during a higher priority hurt reaction.
+          ...(name === "hurt" && signals.includes("attack")
+            ? { on_exit: [`variable.last_attack = ${property("attack")};`] }
+            : {}),
+        };
+    }
+    r[`animation_controllers/${id}.json`] = json({
+      format_version: "1.10.0",
+      animation_controllers: { [key]: { initial_state: "default", states } },
+    });
+    aliases.playback = key;
+    animate = ["playback"];
+  }
   const bones = parts.map((p) => {
     const [x, y, z] = pivots.get(p.id)!;
     const pivot = [x, y, -z];
@@ -245,7 +313,18 @@ function bedrock(
         textures: { default: "textures/entity/" + id },
         geometry: { default: geometry },
         animations: aliases,
-        scripts: { animate, scale: String(c.scale ?? 1) },
+        scripts: {
+          animate,
+          scale: String(c.scale ?? 1),
+          ...(signals.length
+            ? {
+                // Joining a running world must not replay the last historical hit.
+                initialize: signals.map(
+                  (name) => `variable.last_${name} = ${property(name)};`,
+                ),
+              }
+            : {}),
+        },
         render_controllers: [controller],
         spawn_egg: { base_color: c.colors[0], overlay_color: c.colors[1] },
       },
@@ -339,18 +418,90 @@ function bedrock(
       jump_delay: { min: delay, max: delay },
     };
   } else components["minecraft:movement.basic"] = {};
-  if (engine?.physics?.fallDamage === false)
+  const noFall = engine?.physics?.fallDamage === false;
+  if (noFall || signals.includes("hurt"))
     components["minecraft:damage_sensor"] = {
-      triggers: [{ cause: "fall", deals_damage: false }],
+      triggers: [
+        ...(noFall ? [{ cause: "fall", deals_damage: false }] : []),
+        ...(signals.includes("hurt")
+          ? [
+              {
+                cause: "all",
+                on_damage: {
+                  event: "studio:hurt",
+                  target: "self",
+                  ...(noFall
+                    ? {
+                        filters: {
+                          test: "has_damage",
+                          subject: "self",
+                          operator: "!=",
+                          value: "fall",
+                        },
+                      }
+                    : {}),
+                },
+              },
+            ]
+          : []),
+      ],
     };
   if (engine?.behavior?.wander !== false)
     components["minecraft:behavior.random_stroll"] = { priority: 6 };
   if (temperament !== "Passive")
     Object.assign(components, {
       "minecraft:attack": { damage: engine?.combat?.damage ?? 3 },
-      "minecraft:behavior.melee_attack": { priority: 4 },
+      "minecraft:behavior.melee_attack": {
+        priority: 4,
+        ...(signals.includes("attack")
+          ? { on_attack: { event: "studio:attack", target: "self" } }
+          : {}),
+      },
       "minecraft:behavior.hurt_by_target": { priority: 1 },
     });
+  // Evaluate disjoint health bands on the server, including healing, reload
+  // and damage that skips several thresholds. Never replace wild/tame/age groups.
+  const phases = engine?.phases ?? [];
+  const groups: Record<string, unknown> = {};
+  const phaseController = `controller.animation.studio.${id}.health`;
+  if (phases.length) {
+    const bands = [
+      { speed: c.speed, damage: engine!.combat!.damage },
+      ...phases,
+    ];
+    const names = bands.map((_, i) => `studio:phase_${i}`);
+    const health = "(query.health / query.max_health)";
+    const transitions = bands.map((_, i) => ({
+      [`phase_${i}`]: [
+        ...(i ? [`${health} < ${phases[i - 1].belowHealth}`] : []),
+        ...(i < phases.length ? [`${health} >= ${phases[i].belowHealth}`] : []),
+      ].join(" && "),
+    }));
+    const states: Record<string, unknown> = { default: { transitions } };
+    bands.forEach(({ speed, damage }, i) => {
+      const name = names[i];
+      groups[name] = {
+        "minecraft:movement": { value: speed },
+        ...(temperament !== "Passive"
+          ? { "minecraft:attack": { damage } }
+          : {}),
+      };
+      nativeEvents[name] = {
+        remove: { component_groups: names.filter((n) => n !== name) },
+        add: { component_groups: [name] },
+      };
+      states[`phase_${i}`] = {
+        on_entry: [`@s ${name}`],
+        transitions: transitions.filter((_, j) => j !== i),
+      };
+    });
+    b[`animation_controllers/${id}.health.json`] = json({
+      format_version: "1.10.0",
+      animation_controllers: {
+        [phaseController]: { initial_state: "default", states },
+      },
+    });
+  }
   b[`entities/${id}.json`] = json({
     format_version: "1.21.0",
     "minecraft:entity": {
@@ -359,9 +510,17 @@ function bedrock(
         is_spawnable: true,
         is_summonable: true,
         is_experimental: false,
+        ...(signals.length ? { properties } : {}),
+        ...(phases.length
+          ? {
+              animations: { health: phaseController },
+              scripts: { animate: ["health"] },
+            }
+          : {}),
       },
       components,
       component_groups: {
+        ...groups,
         "studio:wild": wild,
         "studio:tamed": {
           "minecraft:is_tamed": {},
@@ -388,6 +547,7 @@ function bedrock(
         },
       },
       events: {
+        ...nativeEvents,
         "minecraft:entity_spawned": {
           add: { component_groups: ["studio:wild", "studio:adult"] },
         },
@@ -468,9 +628,13 @@ export function fabricJar(loader: Uint8Array, creatures: Creature[]) {
   const metadata = JSON.parse(strFromU8(mod["fabric.mod.json"]));
   if (
     metadata.id !== "longnosemonkey" ||
-    !mod["com/longnosemonkey/StudioMob.class"]
+    !mod["com/longnosemonkey/StudioMob.class"]?.length ||
+    !mod["com/longnosemonkey/FabricDriver.class"]?.length ||
+    !mod["com/longnosemonkey/CreatureCombat.class"]?.length
   )
-    throw Error("Invalid Fabric loader");
+    throw Error(
+      "Invalid or outdated Fabric loader. Rebuild the Studio loader.",
+    );
   const files = unzipSync(bundle("Fabric", creatures));
   const assets = unzipSync(files["studio-java.zip"]);
   metadata.name = "Creature Studio: " + creatures.map((c) => c.name).join(", ");
@@ -493,8 +657,10 @@ export function bundle(
     b: Files = {},
     j: Files = {},
     uuid = uuidV4();
-  r["manifest.json"] = manifest("resources", uuid);
-  b["manifest.json"] = manifest("data", uuidV4(), uuid);
+  const label =
+    data.creatures.length === 1 ? data.creatures[0].name : "Woodland";
+  r["manifest.json"] = manifest(label, "resources", uuid);
+  b["manifest.json"] = manifest(label, "data", uuidV4(), uuid);
   j["pack.mcmeta"] = json({
     pack: { description: "Creature Studio", min_format: 97, max_format: 97 },
   });

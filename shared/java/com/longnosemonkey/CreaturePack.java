@@ -98,7 +98,21 @@ public record CreaturePack(int version, List<Spec> creatures) {
 
     // Gson otherwise silently accepts unknown steps, string booleans and numeric strings.
     // Keep the original v1 pack envelope permissive; check the new data-only fields here.
+    private static void fields(JsonObject object, Class<?> schema, String... required) {
+        for (String key : required) check(object.has(key));
+        for (var entry : object.entrySet()) {
+            var field = Arrays.stream(schema.getRecordComponents()).filter(f -> f.getName().equals(entry.getKey())).findFirst().orElseThrow();
+            var value = entry.getValue().getAsJsonPrimitive();
+            check(field.getType() == String.class ? value.isString() : field.getType() == Boolean.class ? value.isBoolean() : value.isNumber());
+        }
+    }
     private static void validateEngineFields(JsonObject engine) {
+        if (engine.has("personality")) for (var v : engine.getAsJsonObject("personality").entrySet()) check(v.getValue().getAsJsonPrimitive().isNumber());
+        if (engine.has("rules")) for (var r : engine.getAsJsonArray("rules")) fields(r.getAsJsonObject(), CreatureBrain.Rule.class, "when", "action");
+        if (engine.has("attacks")) for (var a : engine.getAsJsonArray("attacks"))
+            fields(a.getAsJsonObject(), CreatureCombat.Attack.class, "id", "range", "damage", "windup", "cooldown", "recovery");
+        if (engine.has("projectiles")) for (var p : engine.getAsJsonArray("projectiles"))
+            fields(p.getAsJsonObject(), CreatureCombat.Projectile.class, "id", "trajectory", "speed", "lifetime");
         if (engine.has("movement")) {
             var movement = engine.getAsJsonObject("movement");
             for (var entry : movement.entrySet()) {
@@ -184,6 +198,14 @@ public record CreaturePack(int version, List<Spec> creatures) {
                     }
                 }
                 CreatureEvents.validate(s.engine.events(), triggers);
+                var projectiles = new HashSet<String>();
+                for (var p : s.engine.projectiles()) check(projectiles.add(p.id()) && (p.origin() == null || seen.contains(p.origin())));
+                var attacks = new HashSet<String>();
+                for (var a : s.engine.attacks()) {
+                    check(attacks.add(a.id()) && (a.projectile() == null || projectiles.contains(a.projectile())));
+                    check(a.phase() == null || a.phase() >= 0 && a.phase() <= s.engine.phases().size());
+                    check(a.animation() == null || CreatureEvents.trigger(a.animation()) && triggers.contains(a.animation()));
+                }
             }
             return pack.creatures;
         } catch (Exception e) {

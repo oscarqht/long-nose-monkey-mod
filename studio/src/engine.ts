@@ -70,9 +70,100 @@ const rule = z.strictObject({
   cooldown: z.int().min(0).max(1200).optional(),
 });
 
-// Optional on v1 packs. An absent section leaves native behavior alone.
+export const traits = [
+  "curiosity",
+  "aggression",
+  "courage",
+  "loyalty",
+  "sociability",
+  "playfulness",
+  "territoriality",
+] as const;
+export const conditions = [
+  "health_below",
+  "owner_attacked",
+  "approaching",
+  "player_holds",
+  "hostile_near",
+  "attacked",
+  "player_near",
+  "tamed",
+  "always",
+] as const;
+export const decisions = [
+  "flee",
+  "defend",
+  "approach",
+  "attack",
+  "follow",
+  "wander",
+  "play",
+  "idle",
+] as const;
+const id = z.string().regex(/^[a-z][a-z0-9_]{0,30}$/);
+const priority = z.int().min(0).max(100).optional();
+const ticks = z.int().min(0).max(200);
+const decisionRule = z
+  .strictObject({
+    when: z.enum(conditions),
+    action: z.enum(decisions),
+    priority,
+    belowHealth: z.number().min(0.01).max(1).optional(),
+    item: id.optional(),
+    distance: z.number().min(0.5).max(32).optional(),
+    tamed: z.boolean().optional(),
+    cooldown: z.int().min(0).max(1200).optional(),
+    duration: z.int().min(1).max(200).optional(),
+  })
+  .refine(
+    (r) =>
+      (r.when === "health_below") === (r.belowHealth !== undefined) &&
+      (r.when === "player_holds") === (r.item !== undefined),
+    "Specify belowHealth for health_below or item for player_holds",
+  );
+const attack = z
+  .strictObject({
+    id,
+    damage,
+    range: z.number().min(0.5).max(32),
+    minRange: z.number().min(0).max(32).optional(),
+    cooldown: z.int().min(1).max(1200),
+    windup: ticks,
+    recovery: ticks,
+    priority,
+    target: z.enum(["any", "player", "monster"]).optional(),
+    phase: z.int().min(0).max(4).optional(),
+    animation: trigger.refine(reaction).optional(),
+    projectile: id.optional(),
+    knockback: z.number().min(0).max(3).optional(),
+    radius: z.number().min(0).max(6).optional(),
+    effect: z.enum(["slow", "poison", "weakness"]).optional(),
+    effectTicks: z.int().min(1).max(400).optional(),
+  })
+  .refine(
+    (a) => (a.minRange ?? 0) < a.range && (!a.effectTicks || a.effect),
+    "Check attack range and effect",
+  );
+const projectile = z.strictObject({
+  id,
+  trajectory: z.enum(["straight", "ballistic", "homing"]),
+  speed: z.number().min(1).max(60),
+  gravity: z.number().min(0).max(40).optional(),
+  lifetime: z.int().min(1).max(200),
+  origin: id.optional(),
+  appearance: z.enum(["snow", "fire", "crystal"]).optional(),
+  trail: z.enum(["snow", "smoke", "cloud", "none"]).optional(),
+  sound: z.enum(["chime", "pop", "jump"]).optional(),
+});
+// Optional extensions to v1 packs. Omitted lists preserve the basic attack.
 export const engine = z
   .strictObject({
+    personality: z
+      .partialRecord(z.enum(traits), z.number().min(0).max(1))
+      .optional(),
+    rules: z.array(decisionRule).max(16).optional(),
+    attacks: z.array(attack).max(12).optional(),
+    projectiles: z.array(projectile).max(8).optional(),
     events: z
       .array(rule)
       .max(32)
@@ -122,6 +213,19 @@ export const engine = z
   .refine(
     (e) => !e.phases?.length || !!e.combat,
     "Set base combat damage before adding phases",
+  )
+  .refine(
+    (e) =>
+      [e.attacks ?? [], e.projectiles ?? []].every(
+        (xs) => new Set(xs.map((x) => x.id)).size === xs.length,
+      ) &&
+      (e.attacks ?? []).every(
+        (a) =>
+          (!a.projectile ||
+            e.projectiles?.some((p) => p.id === a.projectile)) &&
+          (a.phase ?? 0) <= (e.phases?.length ?? 0),
+      ),
+    "Use unique IDs, defined projectiles and existing health phases",
   );
 
 export function visualMovementHop(clip: Clip) {
@@ -221,7 +325,7 @@ export function exportWarnings(
       (e || c.scale !== undefined || c.animations?.length)
     )
       warnings.add(
-        "Update the Paper loader. The hidden wolf still handles navigation and physical collision; the interaction box uses your dimensions.",
+        "Update the Paper loader. Studio directs the hidden wolf’s paths and combat. The proxy retains physical collision; the interaction box uses your dimensions.",
       );
     if (target === "Bedrock" && e?.movement)
       warnings.add(
@@ -239,14 +343,39 @@ export function exportWarnings(
       warnings.add(
         "Geyser animation sync requires the updated Paper loader, matching studio-geyser.zip and custom entity properties.",
       );
-    if (target === "Bedrock" && e?.phases?.length)
+    if (
+      target === "Bedrock" &&
+      (e?.phases?.length ||
+        c.animations?.some((a) => ["attack", "hurt"].includes(a.trigger)))
+    )
       warnings.add(
-        "Bedrock uses base speed and damage, without health phases.",
+        "Standalone Bedrock uses native health phases and successful attack/hurt signals; timing may differ from Java.",
       );
-    if (target === "Bedrock" && c.animations?.some((a) => reaction(a.trigger)))
+    if (
+      target === "Bedrock" &&
+      c.animations?.some(
+        (a) => reaction(a.trigger) && !["attack", "hurt"].includes(a.trigger),
+      )
+    )
       warnings.add(
-        "Standalone Bedrock omits attack and hurt clips and other one-shot reactions. Gameplay damage is separate.",
+        "Standalone Bedrock omits one-shots other than attack and hurt.",
       );
+    if (
+      e?.attacks?.length ||
+      e?.rules?.length ||
+      e?.personality ||
+      e?.projectiles?.length
+    )
+      warnings.add(
+        target === "Bedrock"
+          ? "Standalone Bedrock omits personality, rules, timed attacks and projectiles. Uses native temperament and basic melee instead."
+          : "Use the updated loader for behavior rules, timed attacks and particle projectiles. Test in game before publishing.",
+      );
+    if (
+      c.temperament === "Passive" &&
+      (e?.attacks?.length || c.animations?.some((a) => a.trigger === "attack"))
+    )
+      warnings.add("Passive creatures never attack.");
   }
   return [...warnings];
 }

@@ -96,6 +96,30 @@ public class LongNoseMonkeyClientGameTest implements FabricClientGameTest {
 
 	// =================================================================================== flat world
 
+	private void checkFrostbun(ClientGameTestContext context, TestServerContext server, EntityType<StudioMob> type, BlockPos origin) {
+		var start = Vec3.atBottomCenterOf(origin.offset(-5, 0, -3));
+		var mob = server.computeOnServer(s -> spawn(s.overworld(), type, start));
+		var target = server.computeOnServer(s -> {
+			var pig = spawn(s.overworld(), EntityTypes.PIG, start.add(8, 0, 0));
+			pig.setNoAi(true);
+			mob.setLastHurtByMob(pig);
+			return pig;
+		});
+		try {
+			context.waitTicks(5);
+			this.check(server.computeOnServer(s -> target.getHealth() == 10 && mob.getTarget() == target),
+				"Studio: Frostbun locks its attacker without hitscan damage");
+			context.waitTicks(10);
+			this.check(server.computeOnServer(s -> target.getHealth() == 4 && target.hasEffect(net.minecraft.world.effect.MobEffects.SLOWNESS)),
+				"Studio: Frostbun frostball impact deals damage and applies slow once");
+			server.runOnServer(s -> mob.setHealth(9));
+			context.waitTicks(2);
+			this.check(server.computeOnServer(s -> mob.getTarget() == null), "Studio: low health interrupts retaliation");
+		} finally {
+			server.runOnServer(s -> { target.discard(); mob.discard(); });
+		}
+	}
+
 	private void checkHopper(ClientGameTestContext context, TestServerContext server, EntityType<StudioMob> type, BlockPos origin) {
 		var spec = StudioMob.TYPES.get(type);
 		var engine = spec.engine();
@@ -235,7 +259,8 @@ public class LongNoseMonkeyClientGameTest implements FabricClientGameTest {
 					mobs.forEach(StudioMob::discard);
 					return correct;
 				}), "Studio: right-click spawns " + spec.name());
-				if (spec.engine().movement() != null) this.checkHopper(context, server, entry.getKey(), origin);
+				if (spec.id().equals("frostbun") && spec.engine().directed()) this.checkFrostbun(context, server, entry.getKey(), origin);
+				else if (spec.engine().movement() != null) this.checkHopper(context, server, entry.getKey(), origin);
 			}
 
 			// ------------------------------------------------------------------ spawn egg (real right-click)

@@ -53,7 +53,14 @@ public final class CreatureEvents {
         this.animate = animate;
         for (Rule rule : definitions) rules.put(rule.on, rule);
     }
-    public void fire(String name, int tick) {
+    void beginAttack(int tick, int end, String clip) {
+        // An attack may begin on the very tick the previous recovery ends.
+        recover(tick);
+        fire("attack", tick, clip == null ? "attack" : clip);
+        recoverAt = end;
+    }
+    public void fire(String name, int tick) { fire(name, tick, name); }
+    private void fire(String name, int tick, String clip) {
         if (tick < cooldowns.getOrDefault(name, 0)) return;
         if (name.equals("attack")) recoverAt = tick + 10;
         if (name.equals("death")) {
@@ -62,7 +69,7 @@ public final class CreatureEvents {
             dead = true;
         }
         Rule rule = rules.get(name);
-        animate.accept(name, tick);
+        animate.accept(clip, tick);
         if (rule == null) return;
         if (rule.cooldown > 0) cooldowns.put(name, tick + rule.cooldown);
         for (Action a : rule.actions) {
@@ -70,14 +77,17 @@ public final class CreatureEvents {
             pending.add(new Pending(tick + a.delay, a));
         }
     }
-    public void observe(int tick, Sample now) {
-        if (dead) return;
-        Sample was = previous;
-        previous = now;
+    private void recover(int tick) {
         if (recoverAt >= 0 && tick >= recoverAt) {
             recoverAt = -1;
             fire("recovery", tick);
         }
+    }
+    public void observe(int tick, Sample now) {
+        if (dead) return;
+        Sample was = previous;
+        previous = now;
+        recover(tick);
         if (was == null) heading = now.yaw;
         if (now.target && (was == null || !was.target)) fire("enemy_spotted", tick);
         if (now.nearby && (was == null || !was.nearby)) fire("owner_nearby", tick);

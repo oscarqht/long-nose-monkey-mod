@@ -52,7 +52,9 @@ simulation-distance=4
         import { unzipSync } from 'fflate';
         import { writeFileSync } from 'node:fs';
         import data from '../shared/test/hop-only.json';
-        for (const [key, bytes] of Object.entries(unzipSync(bundle('Paper', data.creatures))))
+        import frostbun from '../shared/test/frostbun.json';
+        const creatures = [...data.creatures, ...frostbun.creatures];
+        for (const [key, bytes] of Object.entries(unzipSync(bundle('Paper', creatures))))
           writeFileSync(process.argv[1] + '/' + key, bytes);
     ''', data], cwd=ROOT / 'studio', check=True)
     if args.geyser:

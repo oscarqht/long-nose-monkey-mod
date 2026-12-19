@@ -105,7 +105,7 @@ final class StudioService implements Listener {
             h.setPersistent(false);
             h.setResponsive(true);
         });
-        var rig = new Rig(w, displays, hit, new CreatureRig(s), new StudioController(s, w));
+        var rig = new Rig(w, displays, hit, new CreatureRig(s), new StudioController(s, w, key));
         rigs.put(w.getUniqueId(), rig);
         targets.put(hit.getUniqueId(), w);
         Bukkit.getOnlinePlayers().forEach(p -> show(p, rig));
@@ -122,12 +122,17 @@ final class StudioService implements Listener {
     private boolean fullTick;
     @EventHandler public void tick(ServerTickEndEvent event) {
         fullTick = !fullTick;
-        for (Rig r : rigs.values()) {
+        for (Rig r : List.copyOf(rigs.values())) {
             Wolf w = r.wolf;
+            // A previous creature's impact may have removed a rig from this tick's snapshot.
+            if (!w.isValid() || rigs.get(w.getUniqueId()) != r) continue;
             Spec s = spec(w);
             // Keep the legacy display cadence except for fast vertical hitbox changes.
-            boolean hopping = s.engine().movement() != null || !s.engine().events().isEmpty() || !s.animations().isEmpty();
-            if (!fullTick && !hopping) continue;
+            boolean hopping = s.engine().directed() || s.engine().movement() != null || !s.engine().events().isEmpty() || !s.animations().isEmpty();
+            if (!fullTick && !hopping) {
+                r.controller.update(w, w.isSitting(), 0);
+                continue;
+            }
             var loc = w.getLocation();
             loc.setPitch(0);
             var old = r.hit.getLocation();
@@ -151,9 +156,7 @@ final class StudioService implements Listener {
                 var matrix = poses.get(entry.getKey());
                 display.setTransformationMatrix(matrix);
             }
-            if (s.temperament().equals("Hostile") && !w.isTamed() && w.getTarget()==null) {
-                for (Player p : loc.getNearbyPlayers(12)) if (p.getGameMode()==GameMode.SURVIVAL) { w.setTarget(p); break; }
-            }
+
         }
     }
     @EventHandler(ignoreCancelled=true) public void fall(EntityDamageEvent e) {
@@ -162,12 +165,16 @@ final class StudioService implements Listener {
         if (s != null && !s.engine().fallDamage()) e.setCancelled(true);
     }
     @EventHandler(priority=EventPriority.MONITOR, ignoreCancelled=true) public void damage(EntityDamageEvent e) {
-
         var victim = rigs.get(e.getEntity().getUniqueId());
         if (victim != null && e.getFinalDamage() > 0) victim.controller.react("hurt", victim.wolf.getTicksLived());
         if (e instanceof EntityDamageByEntityEvent hit) {
             var attacker = rigs.get(hit.getDamager().getUniqueId());
-            if (attacker != null) {
+            if (e.getFinalDamage() > 0 && e.getDamageSource().getCausingEntity() instanceof LivingEntity source) {
+                if (victim != null) victim.controller.driver.attacked(source, false);
+                if (e.getEntity() instanceof Player player) for (Rig rig : rigs.values())
+                    if (player.equals(rig.wolf.getOwner())) rig.controller.driver.attacked(source, true);
+            }
+            if (attacker != null && !attacker.controller.driver.applying) {
                 attacker.controller.react("attack", attacker.wolf.getTicksLived());
                 attacker.controller.react(e.getFinalDamage() > 0 ? "hit" : "miss", attacker.wolf.getTicksLived());
             }

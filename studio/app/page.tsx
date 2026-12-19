@@ -35,6 +35,7 @@ import { ZodError } from "zod";
 import { lines, providerTimeout } from "../src/plan-stream";
 import { usePacks } from "./usePacks";
 import View from "./view";
+import Simulation from "./simulation";
 import EngineFields from "./engine-fields";
 import { exportWarnings } from "../src/engine";
 type Turn = { role: "user" | "assistant"; text: string; images?: string[] };
@@ -42,7 +43,7 @@ const targets = {
   Fabric:
     "Minecraft 26.3 + Fabric API. Add the .jar directly to Mods on both sides. Includes Long-Nose Monkey; disable older copies. Restart and search Creative → Spawn Eggs.",
   Paper:
-    "Java resource pack + Geyser pack and plugin. Wolf physics and instincts. Custom poses require the updated loader and matching resource packs. Flight is preview only.",
+    "Java resource pack + Geyser pack and plugin. Studio AI with native proxy collision. Custom poses require the updated loader and matching resource packs. Flight is preview only.",
   Bedrock:
     "Standalone add-on. Ground navigation, native breeding, spawn eggs and biome tags. No Java loader required.",
 };
@@ -87,6 +88,7 @@ export default function Studio() {
     [seconds, time] = useState(0),
     [part, pick] = useState(0),
     [tab, inspect] = useState("Basics"),
+    [cue, signal] = useState<{ creature: Creature; trigger: string }>(),
     uploadSession = useRef(0),
     file = useRef<HTMLInputElement>(null),
     end = useRef<HTMLDivElement>(null);
@@ -672,14 +674,20 @@ export default function Studio() {
           </button>
         </div>
       )}
-      {list.length > 0 && <View key={current.id + c.id} c={c} />}
+      {list.length > 0 && (
+        <View
+          key={current.id + c.id}
+          c={c}
+          cue={cue?.creature === c ? cue : undefined}
+        />
+      )}
       <aside hidden={!list.length} className="properties">
         <h3>
           <SlidersHorizontal />
           Properties
         </h3>
         <nav>
-          {["Basics", "Parts", "Behavior"].map((t) => (
+          {["Basics", "Parts", "Behavior", "Simulate"].map((t) => (
             <button key={t} aria-pressed={tab === t} onClick={() => inspect(t)}>
               {t}
             </button>
@@ -838,6 +846,12 @@ export default function Studio() {
                 {number("swing", "Swing °")}
               </div>
             </>
+          ) : tab === "Simulate" ? (
+            <Simulation
+              key={JSON.stringify([current.id, c.id, c.engine])}
+              c={c}
+              preview={(trigger) => signal({ creature: c, trigger })}
+            />
           ) : tab === "Behavior" ? (
             <>
               {field("habitat", "Natural spawning")}
