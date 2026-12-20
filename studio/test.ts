@@ -18,6 +18,7 @@ import {
   sampleTrack,
   loopTrigger,
   hopArc,
+  eventHops,
   exportWarnings,
   convertVisualHops,
 } from "./src/engine";
@@ -876,6 +877,94 @@ test("engine patches preserve the rig and reject invalid profiles and double hop
       ],
     }),
   );
+});
+
+test("only explicit event hops lift a one-shot, even without a movement profile", () => {
+  const pose = {
+    name: "Startled Monkey Jump",
+    seconds: 0.75,
+    tracks: [
+      {
+        part: "head",
+        frames: [
+          [0, 0, 0],
+          [-20, 0, 0],
+        ],
+      },
+    ],
+  };
+  const { creature: c } = parseReply(
+    JSON.stringify({
+      message: "Jump on fright",
+      animations: [
+        "custom_fright",
+        "custom_jump",
+        "walk",
+        "idle",
+        "airborne",
+      ].map((trigger) => ({ ...pose, trigger })),
+      engine: {
+        events: [
+          { on: "hurt", actions: [{ type: "action", value: "custom_fright" }] },
+          { on: "custom_fright", actions: [{ type: "hop" }] },
+          { on: "custom_jump", actions: [{ type: "sound", value: "jump" }] },
+        ],
+      },
+    }),
+    { ...sample(), tempo: 1.25, scale: 0.53333 },
+  );
+  const hops = eventHops(c);
+  assert.deepEqual([...hops.keys()], ["custom_fright"]);
+  const jump = hops.get("custom_fright")!;
+  assert.equal(jump.height(0), 0);
+  assert.equal(jump.height(0.05), 0.42);
+  assert.ok(Math.abs(jump.height(0.3) - 1.2522) < 0.00001);
+  assert.ok(jump.height(0.55) > 0 && jump.height(0.55) < jump.peak);
+  assert.equal(jump.duration, 0.6);
+  assert.equal(jump.height(0.6), 0);
+  assert.equal(jump.height(1.5), 0);
+  assert.equal(eventHops({ ...c, engine: {} }).size, 0);
+});
+
+test("event hops include named delays, pauses and preparation without repeating locomotion", () => {
+  const c = sample();
+  c.animations = [
+    {
+      name: "Flinch",
+      trigger: "hurt",
+      seconds: 0.4,
+      tracks: [{ part: "head", frames: [[12, 0, 0]] }],
+    },
+  ];
+  c.engine = {
+    movement: {
+      type: "hop_only",
+      jumpHeight: 2,
+      hopInterval: 1,
+      preparation: 0.1,
+    },
+    events: [
+      {
+        on: "hurt",
+        actions: [{ type: "action", value: "custom_bounce", delay: 4 }],
+      },
+      {
+        on: "custom_bounce",
+        actions: [
+          { type: "hop", delay: 2 },
+          { type: "pause", ticks: 5 },
+          { type: "hop" },
+        ],
+      },
+    ],
+  };
+  const jump = eventHops(c).get("hurt")!;
+  // Four ticks until the named action, five paused, two preparing. Both requests coalesce.
+  assert.equal(jump.height(11 / 20), 0);
+  assert.ok(jump.height(12 / 20) > 0);
+  assert.ok(Math.abs(jump.peak - 2) < 0.00001);
+  assert.ok(jump.duration > 1 && jump.duration < 1.5);
+  assert.equal(jump.height(jump.duration + 1), 0);
 });
 
 test("timed root motion, holds and physical hop height stay independent of tempo", () => {

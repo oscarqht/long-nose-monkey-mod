@@ -303,17 +303,24 @@ export function convertVisualHops(c: Creature) {
 }
 
 // Solve the discrete vanilla gravity/drag recurrence, not a continuous parabola.
+function arc(v: number) {
+  const y = [0];
+  while (y[y.length - 1] + v > 0) {
+    y.push(y[y.length - 1] + v);
+    v = (v - 0.08) * 0.98;
+  }
+  return [...y, 0];
+}
+
+function heightAt(y: number[], tick: number) {
+  if (tick <= 0 || tick >= y.length - 1) return 0;
+  const i = Math.floor(tick);
+  return y[i] * (1 - tick + i) + y[i + 1] * (tick - i);
+}
+
 // Mirror CreatureEngine.launchSpeed. Cache the trajectory outside the render loop.
 export function hopArc(movement: NonNullable<Creature["engine"]>["movement"]) {
   if (!movement || !("jumpHeight" in movement)) return;
-  function arc(v: number) {
-    const y = [0];
-    while (y[y.length - 1] + v > 0) {
-      y.push(y[y.length - 1] + v);
-      v = (v - 0.08) * 0.98;
-    }
-    return [...y, 0];
-  }
   let lo = 0,
     hi = 1;
   for (let i = 0; i < 24; i++) {
@@ -330,6 +337,8 @@ export function hopArc(movement: NonNullable<Creature["engine"]>["movement"]) {
     Math.max(y.length - 1 + recovery, Math.ceil(movement.hopInterval * 20));
   return {
     power: hi,
+    preparationTicks: prep,
+    intervalTicks: period - prep,
     landingDelay: (period - (y.length - 1)) / 20,
     phase(seconds: number) {
       const t = (seconds * 20) % period;
@@ -339,11 +348,61 @@ export function hopArc(movement: NonNullable<Creature["engine"]>["movement"]) {
       return { trigger: "landing", time: landed / 20 };
     },
     height(seconds: number) {
-      const tick = Math.max(0, ((seconds * 20) % period) - prep),
-        i = Math.floor(tick);
-      return (y[i] ?? 0) * (1 - tick + i) + (y[i + 1] ?? 0) * (tick - i);
+      return heightAt(y, ((seconds * 20) % period) - prep);
     },
   };
+}
+
+// A reaction fires its matching rule once, not a looping movement profile.
+// Mirror CreatureEvents.drain and MovementController.step on clear, level ground.
+export function eventHops(c: Creature, motion = hopArc(c.engine?.movement)) {
+  const hops = new Map<
+    string,
+    { peak: number; duration: number; height: (seconds: number) => number }
+  >();
+  const rules = c.engine?.events ?? [];
+  const y = arc(motion?.power ?? 0.42); // Native impulse without a hop profile.
+  const interval = motion?.intervalTicks ?? Math.max(10, y.length - 1);
+  for (const rule of rules) {
+    if (!c.animations?.some((a) => a.trigger === rule.on)) continue;
+    // Named actions can contain steps but cannot call other named actions.
+    const steps = rule.actions
+      .flatMap<z.infer<typeof action>>((step) => {
+        if (step.type !== "action") return [step];
+        const child = rules.find((r) => r.on === step.value);
+        return (child?.actions ?? []).map((a) => ({
+          ...a,
+          delay: (step.delay ?? 0) + (a.delay ?? 0),
+        }));
+      })
+      .sort((a, b) => (a.delay ?? 0) - (b.delay ?? 0));
+    const launches: number[] = [];
+    for (const step of steps) {
+      if (step.type !== "hop") continue;
+      const requested = step.delay ?? 0;
+      const last = launches.at(-1);
+      // Requests pending before the same legal launch coalesce.
+      if (last !== undefined && requested <= last) continue;
+      let ready = Math.max(requested, last === undefined ? 0 : last + interval);
+      for (const pause of steps) {
+        if (pause.type !== "pause") continue;
+        const start = pause.delay ?? 0;
+        if (start <= ready) ready = Math.max(ready, start + pause.ticks);
+      }
+      launches.push(ready + (motion?.preparationTicks ?? 0));
+    }
+    if (!launches.length) continue;
+    hops.set(rule.on, {
+      peak: Math.max(...y),
+      duration: (launches.at(-1)! + y.length - 1) / 20,
+      height(seconds) {
+        const tick = seconds * 20;
+        const start = launches.findLast((t) => t <= tick);
+        return start === undefined ? 0 : heightAt(y, tick - start);
+      },
+    });
+  }
+  return hops;
 }
 
 export function exportWarnings(
