@@ -89,7 +89,7 @@ export default function Studio() {
     [model, configure] = useState(""),
     [hist, record] = useState<Record<string, Turn[]>>({}),
     [draft, type] = useState(""),
-    [images, attach] = useState<string[]>([]),
+    [attachments, attach] = useState<(string | FileReader)[]>([]),
     [exportError, setExportError] = useState(""),
     [error, fail] = useState(""),
     [progress, status] = useState(""),
@@ -107,10 +107,15 @@ export default function Studio() {
     p = c.parts[part] ?? c.parts[0],
     chatKey = `${current?.id}:${list.length ? c.id : ""}`,
     chat = hist[chatKey] ?? [],
+    images = attachments.filter((item) => typeof item === "string"),
+    reading = images.length !== attachments.length,
     latest = chat.at(-1),
     interviewed = !!latest?.kind && !!revision && latest.revision === revision,
     canConfirm =
-      interviewed && latest.kind === "plan" && !draft.trim() && !images.length,
+      interviewed &&
+      latest.kind === "plan" &&
+      !draft.trim() &&
+      !attachments.length,
     busy = !!progress || !!pending;
   useEffect(() => {
     try {
@@ -184,12 +189,50 @@ export default function Studio() {
     fail("");
     update(list.map((x) => (x === c ? r.data : x)));
   }
-  function switchTo(i: number) {
+  function addImages(files: File[]) {
+    const used = chat.reduce(
+      (n, t) => n + (t.images?.length ?? 0),
+      attachments.length,
+    );
+    const session = uploadSession.current;
+    let remaining = 10 - used;
+    for (const image of files) {
+      if (
+        !remaining ||
+        image.size > 8388608 ||
+        !/^image\/(png|jpeg|webp)$/.test(image.type)
+      ) {
+        fail("Use up to 10 PNG, JPEG or WebP images under 8 MiB each.");
+        continue;
+      }
+      remaining--;
+      // Reserve each slot in paste order, even if the reads finish out of order.
+      const reader = new FileReader();
+      attach((items) => [...items, reader]);
+      reader.onloadend = () => {
+        if (session !== uploadSession.current) return;
+        const result = reader.result;
+        if (typeof result === "string") {
+          attach((items) =>
+            items.map((item) => (item === reader ? result : item)),
+          );
+        } else {
+          attach((items) => items.filter((item) => item !== reader));
+          fail("Could not read the image. Try again.");
+        }
+      };
+      reader.readAsDataURL(image);
+    }
+  }
+  function clearImages() {
     uploadSession.current++;
+    attach([]);
+  }
+  function switchTo(i: number) {
     select(i);
     pick(0);
     type("");
-    attach([]);
+    clearImages();
     fail("");
   }
   function add(copy: boolean) {
@@ -206,6 +249,7 @@ export default function Studio() {
   async function send(confirmPlan = false) {
     if (
       busy ||
+      reading ||
       dirty ||
       storageError ||
       !current ||
@@ -660,6 +704,15 @@ Choices: ${JSON.stringify(options)}. Bounds: ${JSON.stringify(ranges)}. Only dis
             placeholder="Describe your creature…"
             value={draft}
             onChange={(e) => type(e.target.value)}
+            onPaste={(e) => {
+              const files = Array.from(e.clipboardData.files).filter((f) =>
+                f.type.startsWith("image/"),
+              );
+              if (!files.length) return;
+              if (!e.clipboardData.types.includes("text/plain"))
+                e.preventDefault();
+              addImages(files);
+            }}
             onKeyDown={(e) => {
               if (e.key === "Enter" && !e.shiftKey) {
                 e.preventDefault();
@@ -677,23 +730,7 @@ Choices: ${JSON.stringify(options)}. Bounds: ${JSON.stringify(ranges)}. Only dis
                 const f = e.target.files?.[0];
                 if (!f) return;
                 e.target.value = "";
-                if (
-                  f.size > 8388608 ||
-                  !/^image\/(png|jpeg|webp)$/.test(f.type) ||
-                  images.length +
-                    chat.reduce((n, t) => n + (t.images?.length ?? 0), 0) >=
-                    10
-                )
-                  return fail(
-                    "Use up to 10 PNG, JPEG or WebP images under 8 MiB each.",
-                  );
-                const r = new FileReader();
-                const current = uploadSession.current;
-                r.onload = () => {
-                  if (current === uploadSession.current)
-                    attach((v) => [...v, String(r.result)]);
-                };
-                r.readAsDataURL(f);
+                addImages([f]);
               }}
             />
             <button
@@ -703,9 +740,9 @@ Choices: ${JSON.stringify(options)}. Bounds: ${JSON.stringify(ranges)}. Only dis
             >
               <Paperclip />
             </button>
-            {images.length > 0 ? (
-              <button onClick={() => attach([])}>
-                {images.length} images ×
+            {attachments.length > 0 ? (
+              <button onClick={clearImages}>
+                {attachments.length} images ×
               </button>
             ) : (
               <small>{model || "Default model"}</small>
@@ -714,7 +751,7 @@ Choices: ${JSON.stringify(options)}. Bounds: ${JSON.stringify(ranges)}. Only dis
             <button
               className="primary"
               title="Send"
-              disabled={busy || dirty || !!storageError}
+              disabled={busy || reading || dirty || !!storageError}
               onClick={() => send()}
             >
               <ArrowUp />
