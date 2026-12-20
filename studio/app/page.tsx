@@ -42,7 +42,7 @@ import Intake from "./intake";
 import {
   confirmation,
   grilling,
-  readInterview,
+  generateInterview,
   type Question,
   type Proposal,
 } from "../src/grilling";
@@ -311,16 +311,29 @@ Choices: ${JSON.stringify(options)}. Bounds: ${JSON.stringify(ranges)}. These ar
       if (!confirmPlan) {
         status("Reviewing creature behavior…");
         // No destination: even a premature creature reply cannot be saved.
-        const response = await fetch("/api/generate", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ model, messages }),
-          signal: AbortSignal.timeout(providerTimeout + 5000),
-        });
-        const reply = await response.json();
-        if (!response.ok || reply.error)
-          throw Error(reply.error || "Interview failed. Retry.");
-        const turn = readInterview(reply.content, interviewed);
+        const turn = await generateInterview(
+          interviewed,
+          async (correction) => {
+            if (correction) status("Correcting interview response…");
+            const conversation = correction
+              ? [
+                  ...messages,
+                  { role: "assistant", content: correction.text },
+                  { role: "user", content: correction.feedback },
+                ]
+              : messages;
+            const response = await fetch("/api/generate", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ model, messages: conversation }),
+              signal: AbortSignal.timeout(providerTimeout + 5000),
+            });
+            const reply = await response.json();
+            if (!response.ok || reply.error)
+              throw Error(reply.error || "Interview failed. Retry.");
+            return reply.content;
+          },
+        );
         record({
           ...hist,
           [chatKey]: [...turns, { role: "assistant", ...turn, revision }],
