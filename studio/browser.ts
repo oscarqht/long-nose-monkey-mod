@@ -28,7 +28,11 @@ async function run() {
       return;
     }
     if (messages[0].content.includes("grilling skill")) {
-      const reply = messages[0].content.includes("Start a fresh interview")
+      const last = messages.at(-1).content;
+      const answer = typeof last === "string" ? last : "";
+      let reply: unknown = messages[0].content.includes(
+        "Start a fresh interview",
+      )
         ? {
             questions: [
               {
@@ -43,7 +47,7 @@ async function run() {
               },
             ],
           }
-        : calls === 0 && messages.at(-1).content.startsWith("Q1:")
+        : calls === 0 && answer.startsWith("Q1:")
           ? {
               plan: "No changes",
               behavior: "Standalone Bedrock cannot carry offspring.",
@@ -60,6 +64,28 @@ async function run() {
               behavior: "Flies with wingbeats",
               features: [{ id: "flight", request: "Physical flight" }],
             };
+      if (!calls && answer.startsWith("Q1:") && !answer.includes("At dusk")) {
+        reply = {
+          plan: "Fly",
+          behavior: "x".repeat(601),
+          features: [{ id: "flight", request: "Fly" }],
+        };
+      } else if (
+        !calls &&
+        answer.startsWith("Correct your previous interview reply:")
+      ) {
+        assert.match(messages.at(-1).content, /behavior/);
+        assert.match(messages.at(-3).content, /Glide between wingbeats/);
+        reply = {
+          questions: [
+            {
+              question: "When should it fly?",
+              recommendation: "At dusk",
+              alternatives: ["At dawn"],
+            },
+          ],
+        };
+      }
       res.writeHead(200, { "content-type": "application/json" });
       res.end(
         JSON.stringify({
@@ -237,6 +263,9 @@ async function run() {
         }
         await submit.click();
         if (!before) {
+          await form.getByLabel("At dusk").check();
+          assert.equal(calls, 0);
+          await submit.click();
           await page
             .getByText(
               /Carry babies: Engine extension required on standalone Bedrock/,

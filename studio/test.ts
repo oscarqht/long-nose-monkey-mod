@@ -2,6 +2,7 @@ import { capabilityCatalog } from "./src/capabilities";
 import {
   confirmation,
   grilling,
+  generateInterview,
   readInterview,
   hasConfirmation,
 } from "./src/grilling";
@@ -1837,4 +1838,48 @@ test("grilling requires a round, behavior and separate confirmation", () => {
       review.proposal,
     ),
   );
+});
+
+test("interview repairs invalid plans once without relaxing validation", async () => {
+  const proposal = {
+    plan: "Escape",
+    behavior: "Run when attacked",
+    features: [{ id: "animation", request: "Frantic steps" }],
+  };
+  for (const [bad, field] of [
+    [JSON.stringify({ ...proposal, behavior: "x".repeat(601) }), "behavior"],
+    [
+      JSON.stringify({
+        ...proposal,
+        features: [{ id: "flee", request: "Run" }],
+      }),
+      "features.0.id",
+    ],
+    ["not JSON", "JSON"],
+  ]) {
+    const result = await generateInterview(true, async (correction) => {
+      if (!correction) return bad;
+      assert.equal(correction.text, bad);
+      assert.ok(correction.feedback.includes(field));
+      return JSON.stringify(proposal);
+    });
+    assert.equal(result.kind, "plan");
+  }
+  let attempts = 0;
+  await assert.rejects(
+    generateInterview(false, async () => {
+      attempts++;
+      return JSON.stringify(proposal);
+    }),
+    /questions/,
+  );
+  assert.equal(attempts, 2);
+  await assert.rejects(
+    generateInterview(true, async () => {
+      attempts++;
+      throw Error("offline");
+    }),
+    /offline/,
+  );
+  assert.equal(attempts, 3);
 });
