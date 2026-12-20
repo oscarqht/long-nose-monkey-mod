@@ -1,0 +1,108 @@
+Creature Studio clipboard verification — macOS, Chromium, isolated Next production server and local fixture provider.
+Native Cmd+V via Playwright ControlOrMeta+v. Multi-file and invalid inputs via ClipboardEvent. Windows/Linux not separately run.
+PASS npm test, npm run check, npm run build, npm run browser, git diff --check
+
+checks
+
+> test
+> tsx --test test.ts
+
+(node:94982) [THREE_CJS_DEPRECATED] DeprecationWarning: `require("three")` is deprecated and will be removed.
+Replace `const THREE = require("three")` with `import * as THREE from "three"`.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+✔ reject duplicate IDs, broken hierarchy, executable fields and invalid bounds (3.791709ms)
+✔ correct an out-of-bounds tall creature without relaxing validation (2.871042ms)
+✔ failed correction preserves the last creature and never retries transport errors (0.716666ms)
+✔ split UTF8 and incomplete stream (0.878791ms)
+✔ Bedrock multi-creature roundtrip (117.313625ms)
+✔ Fabric multi-creature roundtrip (72.334416ms)
+✔ Paper multi-creature roundtrip (104.539042ms)
+✔ pose patches preserve non-animation data and reject invalid tracks (76.803625ms)
+✔ state driven Bedrock and Geyser clips and Paper rigid child groups (95.654209ms)
+✔ Bedrock manifests use distinct v4 IDs without crypto.randomUUID (15.154084ms)
+✔ Fabric JAR contains the mod entrypoints, embedded pack and named spawn eggs (73.909875ms)
+✔ separate ear and paw surfaces without moving pivots or touching neighbors (0.510291ms)
+✔ resize patches preserve the rig and propagate to every export (176.546417ms)
+✔ shared packs: empty lifecycle, validation, atomic conflict rollback and isolated export (57.5465ms)
+✔ seal generation: interrupted save, stale revision and reload after lost acknowledgement (6.74175ms)
+✔ generation commits after disconnect and preserves concurrent changes (54.906125ms)
+✔ flush leg contact survives full multi-axis loops without changing rest data (2.443625ms)
+✔ Paper presets split limbs even without custom clips and keep paws rigid (27.669334ms)
+✔ converting an old visual hop preserves limb tracks and unrelated settings (5.760333ms)
+✔ engine patches preserve the rig and reject invalid profiles and double hops (2.123416ms)
+✔ timed root motion, holds and physical hop height stay independent of tempo (0.434417ms)
+✔ Java preserves the profile; Bedrock and Geyser select only supported channels (78.862292ms)
+✔ Behavior renders the movement profile, reaction choices and named dependencies (3.796792ms)
+✔ hop-only movement, named rules and delayed steps survive AI patches (2.931333ms)
+✔ Geyser keeps one-based clip IDs, interruption states and the server clock (32.340417ms)
+✔ spatial modes round-trip through AI edits and never enter hop calculations (5.879ms)
+✔ spatial exports keep one active navigator, independent flight/phase groups and synchronized loops (282.458791ms)
+✔ native combat resolves phase priorities, projectile assets, expiry and unsupported-only bands (65.960792ms)
+✔ passive Bedrock creatures acquire no targets and emit no combat goals or shots (21.013583ms)
+✔ movesets survive AI replies and Java export; invalid references fail closed (72.3345ms)
+✔ arena resolves interruptions, attack priority and projectile contact, not animation hits (1.463875ms)
+✔ zero recovery follows contact, even on a previous move’s recovery tick (0.419125ms)
+✔ arena releases invalid holds and matches Java recovery boundaries (0.588125ms)
+✔ grilling requires a round, behavior and separate confirmation (0.947792ms)
+ℹ tests 34
+ℹ suites 0
+ℹ pass 34
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1995.724375
+
+> check
+> tsc --noEmit
+
+
+> build
+> next build --webpack
+
+▲ Next.js 16.5.2 (webpack)
+✓ Running next.config took 11ms
+
+  Creating an optimized production build ...
+✓ Compiled successfully in 3.6s
+  Running TypeScript ...
+  Finished TypeScript in 383ms ...
+  Collecting page data using 6 workers ...
+  Generating static pages using 6 workers (0/5) ...
+  Generating static pages using 6 workers (1/5) 
+  Generating static pages using 6 workers (2/5) 
+  Generating static pages using 6 workers (3/5) 
+✓ Generating static pages using 6 workers (5/5) in 108ms
+  Finalizing page optimization ...
+  Collecting build traces ...
+
+Route (app)
+┌ ○ /
+├ ○ /_not-found
+├ ƒ /api/generate
+└ ƒ /api/packs
+
+
+○  (Static)   prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+
+
+browser
+PASS multi-image paste, draft preservation, removal, type, size and count limits
+PASS real Next route, fixture model fallback, image, SSE, non-stream refinement and history
+PASS animation patch, moving idle loop and held sit pose
+PASS camera orbit, zoom, reset, grid, lighting, playback and variants
+PASS OS themes on load, live changes, retained edits and no theme button
+PASS spatial profiles, return to walking, hover altitude and adult/baby collision display
+PASS saved rules and projectile links, phase remapping, narrow panels, flight and repeated attack cues
+PASS invalid output, retry, editing, isolation, collection, both themes and three downloads
+
+demo
+PASS browser and provider payload match: text length 36 PNG URL length 1314
+PASS browser and provider payload match: text length 0 PNG URL length 1314
+PASS native Cmd+V image, draft preservation, ordinary text paste and image-only submission
+
+race
+PASS browser and provider payload match: text length 0 PNG URL length 1314
+PASS 1 historical + 9 pending limit, Send and Enter blocked, removal during delayed reads

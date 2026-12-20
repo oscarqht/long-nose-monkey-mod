@@ -56,7 +56,7 @@ async function run() {
       return;
     }
     calls++;
-    if (calls === 1) image = raw.includes("data:image/png");
+    if (calls === 1) image = raw.split("data:image/png").length === 3;
     if (calls >= 2) {
       context =
         context ||
@@ -224,6 +224,42 @@ async function run() {
     assert.equal(await page.getByLabel("Endpoint").count(), 0);
     await shot("settings");
     await click("Done");
+    const prompt = page.locator("textarea");
+    const pasteImages = (types: string[], size = 1) =>
+      prompt.evaluate(
+        (box, { types, size }) => {
+          const clipboardData = new DataTransfer();
+          for (const type of types) {
+            clipboardData.items.add(
+              new File([new Uint8Array(size)], "ref", { type }),
+            );
+          }
+          box.dispatchEvent(
+            new ClipboardEvent("paste", { bubbles: true, clipboardData }),
+          );
+        },
+        { types, size },
+      );
+    await prompt.fill("Keep this draft");
+    await pasteImages(["image/jpeg", "image/webp"]);
+    await click("2 images ×");
+    assert.equal(await prompt.inputValue(), "Keep this draft");
+    for (const [type, size] of [
+      ["image/gif", 1],
+      ["image/png", 8388609],
+    ] as const) {
+      await pasteImages([type], size);
+      await page.getByText(/Use up to 10 PNG/).waitFor();
+      assert.equal(await page.getByText(/images ×/).count(), 0);
+      await title("New chat");
+    }
+    await pasteImages(Array(11).fill("image/png"));
+    await page.getByText(/Use up to 10 PNG/).waitFor();
+    await click("10 images ×");
+    await title("New chat");
+    console.log(
+      "PASS multi-image paste, draft preservation, removal, type, size and count limits",
+    );
     await page.locator("input[type=file]").setInputFiles({
       name: "palette.png",
       mimeType: "image/png",
@@ -233,6 +269,18 @@ async function run() {
         )["assets/studio/textures/entity/frostfin.png"],
       ),
     });
+    await prompt.evaluate(async (box) => {
+      const canvas = document.createElement("canvas");
+      const clipboardData = new DataTransfer();
+      const png = await new Promise<Blob>((resolve) =>
+        canvas.toBlob((blob) => resolve(blob!)),
+      );
+      clipboardData.items.add(new File([png], "paste.png", { type: png.type }));
+      box.dispatchEvent(
+        new ClipboardEvent("paste", { bubbles: true, clipboardData }),
+      );
+    });
+    await page.getByText("2 images ×", { exact: true }).waitFor();
     await send("Design a lilac forest dragon called Moonwing.");
     await page.getByText(/Shaping/).waitFor();
     await shot("progress");
