@@ -433,22 +433,23 @@ async function run() {
           const ctx = probe.getContext("2d", { willReadFrequently: true })!;
           const rows: number[] = [];
           const start = performance.now();
-          do {
+          let playing = false;
+          while (performance.now() - start < 5000) {
             await new Promise(requestAnimationFrame);
             ctx.clearRect(0, 0, 100, 100);
             ctx.drawImage(canvas, 0, 0, 100, 100);
             const { data } = ctx.getImageData(0, 0, 100, 100);
+            // The one-shot can hand off to Idle without drawing on that tick.
+            if (data.every((v) => v === 0)) continue;
             const i = data.findLastIndex((v, i) => i % 4 === 3 && v > 240);
             if (i < 0) throw Error("Missing creature during playback");
             rows.push(Math.floor(i / 400));
             if (rows.length === 1) (button as HTMLButtonElement).click();
-            if (performance.now() - start > 5000)
-              throw Error("One-shot did not finish");
-          } while (
-            rows.length < 3 ||
-            button.getAttribute("aria-pressed") === "true"
-          );
-          return rows;
+            else if (button.getAttribute("aria-pressed") === "true")
+              playing = true;
+            else if (playing) return rows;
+          }
+          throw Error("Expected a one-shot followed by a rendered idle frame");
         });
       const rise = rows[0] - Math.min(...rows);
       assert.ok(
@@ -742,8 +743,11 @@ async function run() {
           JSON.parse(raw).creatures[0].animations.map(
             (clip: { trigger: string }) => clip.trigger,
           ),
-          ["idle", "sit", "attack"],
+          ["idle", "sit", "custom_fright", "attack"],
         );
+        assert.deepEqual(engine.events, [
+          { on: "custom_fright", actions: [{ type: "hop", delay: 4 }] },
+        ]);
         assert.ok(!raw.includes("fixture-only"));
       } else {
         const bp = unzipSync(files["Woodland-BP.mcpack"]);
