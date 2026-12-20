@@ -3,6 +3,8 @@ package com.longnosemonkey.gametest;
 import com.longnosemonkey.LongNoseMonkeyMod;
 import com.longnosemonkey.entity.LongNoseMonkey;
 import com.longnosemonkey.registry.ModEntities;
+import com.longnosemonkey.TreeSequence;
+import com.longnosemonkey.WildlifeAnimal;
 import com.longnosemonkey.registry.ModItems;
 import com.longnosemonkey.StudioMob;
 import com.longnosemonkey.registry.ModSounds;
@@ -278,6 +280,47 @@ public class LongNoseMonkeyClientGameTest implements FabricClientGameTest {
 		}
 	}
 
+	private void checkFamily(ClientGameTestContext context, TestServerContext server, BlockPos root, EntityType<? extends WildlifeAnimal> type) {
+		var parent = server.computeOnServer(s -> {
+			var level = s.overworld();
+			for (int y = 0; y <= 5; y++) level.setBlockAndUpdate(root.above(y), Blocks.JUNGLE_LOG.defaultBlockState());
+			level.setBlockAndUpdate(root.above(5).east(), Blocks.JUNGLE_LEAVES.defaultBlockState().setValue(LeavesBlock.PERSISTENT, true));
+			return spawn(level, type, Vec3.atBottomCenterOf(root.west(4)));
+		});
+		var child = server.computeOnServer(s -> {
+			var level = s.overworld();
+			var mate = type.create(level, EntitySpawnReason.COMMAND);
+			var baby = (WildlifeAnimal)parent.getBreedOffspring(level, mate);
+			baby.setBaby(true);
+			baby.snapTo(parent.position().add(0, 0, .7));
+			level.addFreshEntity(baby);
+			return baby;
+		});
+		try {
+			context.waitTicks(20);
+			this.check(server.computeOnServer(s -> child.getVehicle() == parent && parent.getPassengers().size() == 1), "Baby rides its actual parent: " + type);
+			server.runOnServer(s -> parent.setLastHurtByMob(player(s)));
+			for (int i = 0; i < 25 && !server.computeOnServer(s -> parent.treeStep() == TreeSequence.Step.REST); i++) context.waitTicks(5);
+			this.log(server.computeOnServer(s -> "Family at " + parent.position() + " step " + parent.treeStep() + " root " + root));
+			this.check(server.computeOnServer(s -> parent.treeStep() == TreeSequence.Step.REST && parent.getY() > root.getY() + 3
+				&& child.getVehicle() == parent && child.getY() > parent.getY()), "Parent seeks a tree and carries baby into canopy: " + type);
+			server.runOnServer(s -> child.setAge(-11999));
+			context.waitTicks(5);
+			this.check(server.computeOnServer(s -> child.getVehicle() == parent), "No release in midair: " + type);
+			server.runOnServer(s -> parent.setOrderedToSit(true));
+			context.waitTicks(55);
+			this.check(server.computeOnServer(s -> parent.onGround() && child.onGround() && !child.isPassenger() && child.isAlive()
+				&& child.getHealth() == child.getMaxHealth()), "Interrupted climb descends and releases safely: " + type);
+		} finally {
+			server.runOnServer(s -> {
+				child.discard();
+				parent.discard();
+				for (int y = 0; y <= 5; y++) s.overworld().removeBlock(root.above(y), false);
+				s.overworld().removeBlock(root.above(5).east(), false);
+			});
+		}
+	}
+
 	private void flatWorldTests(final ClientGameTestContext context) {
 		try (TestSingleplayerContext world = context.worldBuilder().create()) {
 			TestServerContext server = world.getServer();
@@ -294,6 +337,12 @@ public class LongNoseMonkeyClientGameTest implements FabricClientGameTest {
 
 			BlockPos origin = server.computeOnServer(s -> player(s).blockPosition());
 			this.log("flat world origin " + origin.toShortString());
+			checkFamily(context, server, origin.offset(-18, 0, 0), ModEntities.LONG_NOSE_MONKEY);
+			for (var entry : StudioMob.TYPES.entrySet()) {
+				var engine = entry.getValue().engine();
+				if (engine.trees() && engine.behavior().carries() && !engine.behavior().treeSeeking().equals("idle"))
+					checkFamily(context, server, origin.offset(-18, 0, 0), entry.getKey());
+			}
 			server.runOnServer(s -> buildJungleBackdrop(s.overworld(), origin));
 
 			for (var entry : StudioMob.TYPES.entrySet()) {

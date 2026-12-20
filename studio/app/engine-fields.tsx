@@ -80,6 +80,7 @@ export default function EngineFields({
       <label>
         Movement
         <select
+          disabled={!!behavior?.treeSeeking}
           value={movement?.type ?? "walk"}
           onChange={(e) => {
             const type = e.target.value as
@@ -121,7 +122,7 @@ export default function EngineFields({
           </option>
         </select>
       </label>
-      {conversion && (
+      {conversion && !behavior?.treeSeeking && (
         <>
           <small>
             Replace visual movement lifts with one physical hop (
@@ -254,6 +255,81 @@ export default function EngineFields({
         Fabric uses the dimensions in Basics. Paper can fit its proxy and check
         that box against terrain. Step height applies to Java.
       </small>
+      <label>
+        Seek trees
+        <select
+          disabled={!!movement}
+          value={behavior?.treeSeeking ?? "off"}
+          onChange={(e) => {
+            const mode = e.target.value;
+            change({
+              behavior:
+                mode === "off"
+                  ? {
+                      ...behavior,
+                      treeSeeking: undefined,
+                      maxClimbHeight: undefined,
+                      canopyTicks: undefined,
+                    }
+                  : {
+                      ...behavior,
+                      treeSeeking: mode as "idle" | "danger" | "both",
+                    },
+            });
+          }}
+        >
+          <option value="off">Off</option>
+          <option value="idle">When idle</option>
+          <option value="danger">When threatened</option>
+          <option value="both">Idle or threatened</option>
+        </select>
+      </label>
+      {movement && <small>Choose Walk to enable tree seeking.</small>}
+      {behavior?.treeSeeking && (
+        <>
+          <small>
+            Adults climb leafy trunks, rest in the canopy and descend. Turn this
+            off to change movement.
+          </small>
+          {value(
+            "Max climb (blocks)",
+            behavior.maxClimbHeight ?? 16,
+            2,
+            24,
+            (maxClimbHeight) =>
+              change({ behavior: { ...behavior, maxClimbHeight } }),
+          )}
+          {value(
+            "Canopy rest (ticks)",
+            behavior.canopyTicks ?? 160,
+            20,
+            1200,
+            (canopyTicks) => change({ behavior: { ...behavior, canopyTicks } }),
+          )}
+        </>
+      )}
+      {c.breed === "none" ? (
+        <small>Choose a breeding food to enable offspring carrying.</small>
+      ) : (
+        toggle(
+          "Carry offspring",
+          !!behavior?.carryOffspring,
+          (carryOffspring) =>
+            change({ behavior: { ...behavior, carryOffspring } }),
+        )
+      )}
+      {behavior?.carryOffspring && (
+        <small>
+          One baby rides its parent until half grown, then waits for safe
+          ground.
+        </small>
+      )}
+      {(behavior?.treeSeeking || behavior?.carryOffspring) && (
+        <small>
+          Fabric and Paper/Geyser only. Test terrain and family interactions in
+          game.
+        </small>
+      )}
       {toggle("Wander", behavior?.wander, (wander) =>
         change({ behavior: { ...behavior, wander } }),
       )}

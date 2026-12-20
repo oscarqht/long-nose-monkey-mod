@@ -44,10 +44,13 @@ import {
   grilling,
   readInterview,
   type Question,
+  type Proposal,
 } from "../src/grilling";
 
 type Turn = {
   kind?: "questions" | "plan";
+  blocked?: boolean;
+  proposal?: Proposal;
   questions?: Question[];
   revision?: string | null;
   role: "user" | "assistant";
@@ -122,6 +125,8 @@ export default function Studio() {
     canConfirm =
       interviewed &&
       latest.kind === "plan" &&
+      !!latest.proposal &&
+      !latest.blocked &&
       !draft.trim() &&
       !attachments.length,
     busy = !!progress || !!pending;
@@ -277,8 +282,8 @@ export default function Studio() {
             ? `${grilling}
 ${interviewed ? "Continue the current interview." : "Start a fresh interview. Return questions only."}
 ${list.length ? `Editing ${JSON.stringify(c)}. Dimensions: ${JSON.stringify(dims)}` : "Creating the first creature in an empty pack."}
-Choices: ${JSON.stringify(options)}. Bounds: ${JSON.stringify(ranges)}. Only discuss supported behavior; do not promise capabilities outside these choices.`
-            : `Apply only the latest confirmed plan. ${list.length ? "Preserve all unrelated details." : "Create a new creature; the current state is only a schema example."} Design a Minecraft creature. For regular edits reply ONLY JSON {"message":"brief changes","creature":full updated object}. Keep the exact fields. Message 1-600 characters. Creature name 1-36 letters (including Chinese), digits, spaces, underscores, apostrophes or hyphens. Clip names 1-32 characters. Cuboid centers at absolute [x,y,z], +Y up +Z forward, feet y=0, 16px/block before uniform scale (optional scale 0.005..128, default 1). Width and height are BASE collision only, scaled automatically. For new creatures set scale = requested height in blocks / unscaled model height in blocks. For resize-only edits reply ONLY {"message":"brief change","resize":{"height":60}} with exactly one of height, width, length (absolute blocks) or factor (relative multiplier). Current model dimensions in blocks: ${JSON.stringify(dims)}. Player height 1.8, iron golem 2.7. Aim for at most 40 parts; count before replying. For tall designs keep every center within bounds by using smaller base geometry and uniform scale. 1-48 parts parent before child, one null root. Unique IDs ASCII lowercase snake_case <=31 starting with letter. at -48..48, size integer 1..24, motion fixed/head/leg/tail/wing, color index 0-5, six #rrggbb colors. Choices ${JSON.stringify(options)}, bounds ${JSON.stringify(ranges)}. Health integer. ${animationPrompt} Current state (overrides prior turns): ${JSON.stringify(c)}`,
+Choices: ${JSON.stringify(options)}. Bounds: ${JSON.stringify(ranges)}. These are base creature settings; use the feature catalog for engine and animation choices.`
+            : `Apply only the latest confirmed plan. Exclude extension-only requests; describe partial results in message. ${list.length ? "Preserve all unrelated details." : "Create a new creature; the current state is only a schema example."} Design a Minecraft creature. For regular edits reply ONLY JSON {"message":"brief changes","creature":full updated object}. Keep the exact fields. Message 1-600 characters. Creature name 1-36 letters (including Chinese), digits, spaces, underscores, apostrophes or hyphens. Clip names 1-32 characters. Cuboid centers at absolute [x,y,z], +Y up +Z forward, feet y=0, 16px/block before uniform scale (optional scale 0.005..128, default 1). Width and height are BASE collision only, scaled automatically. For new creatures set scale = requested height in blocks / unscaled model height in blocks. For resize-only edits reply ONLY {"message":"brief change","resize":{"height":60}} with exactly one of height, width, length (absolute blocks) or factor (relative multiplier). Current model dimensions in blocks: ${JSON.stringify(dims)}. Player height 1.8, iron golem 2.7. Aim for at most 40 parts; count before replying. For tall designs keep every center within bounds by using smaller base geometry and uniform scale. 1-48 parts parent before child, one null root. Unique IDs ASCII lowercase snake_case <=31 starting with letter. at -48..48, size integer 1..24, motion fixed/head/leg/tail/wing, color index 0-5, six #rrggbb colors. Choices ${JSON.stringify(options)}, bounds ${JSON.stringify(ranges)}. Health integer. ${animationPrompt} Current state (overrides prior turns): ${JSON.stringify(c)}`,
         },
         ...turns.map((t) => ({
           role: t.role,
@@ -343,6 +348,7 @@ Choices: ${JSON.stringify(options)}. Bounds: ${JSON.stringify(ranges)}. Only dis
           body: JSON.stringify({
             model,
             messages: conversation,
+            proposal: latest?.proposal,
             destination: { packId: current.id, revision, creatureId: chatId },
           }),
           signal: AbortSignal.timeout(providerTimeout + 5000),
@@ -452,7 +458,14 @@ Choices: ${JSON.stringify(options)}. Bounds: ${JSON.stringify(ranges)}. Only dis
         {label}
         <select value={c[k]} onChange={(e) => edit({ [k]: e.target.value })}>
           {options[k].map((x) => (
-            <option key={x}>{x}</option>
+            <option
+              key={x}
+              disabled={
+                k === "breed" && x === "none" && !!c.engine?.behavior?.carryOffspring
+              }
+            >
+              {x}
+            </option>
           ))}
         </select>
       </label>
@@ -699,7 +712,9 @@ Choices: ${JSON.stringify(options)}. Bounds: ${JSON.stringify(ranges)}. Only dis
           )}
           {latest?.kind === "plan" &&
             !busy &&
-            (interviewed ? (
+            (interviewed && latest.blocked ? (
+              <p>These mechanics need an engine extension. Send a revised request to continue.</p>
+            ) : interviewed ? (
               <>
                 <p>Confirm this plan or send revisions below.</p>
                 <button

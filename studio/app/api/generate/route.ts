@@ -169,7 +169,7 @@ export async function POST(request: Request) {
     if (last?.role !== "user" || !hasInput)
       return error(400, "Provide text or a reference image.");
     if (input.destination !== undefined) {
-      if (!hasConfirmation(input.messages))
+      if (!hasConfirmation(input.messages, input.proposal))
         return error(400, "Confirm the creature plan before generating.");
       const prepared = await prepareSave(input.destination);
       if (prepared instanceof Response) return prepared;

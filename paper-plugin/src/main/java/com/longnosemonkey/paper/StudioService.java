@@ -56,8 +56,8 @@ final class StudioService implements Listener {
         String id = w.getPersistentDataContainer().get(key, PersistentDataType.STRING);
         return id == null ? null : specs.get(id);
     }
-    private void spawn(Location loc, Spec s, boolean baby) {
-        loc.getWorld().spawn(loc, Wolf.class, w -> {
+    private Wolf spawn(Location loc, Spec s, boolean baby) {
+        return loc.getWorld().spawn(loc, Wolf.class, w -> {
             w.getPersistentDataContainer().set(key, PersistentDataType.STRING, s.id());
             if (baby) w.setBaby();
             w.getAttribute(Attribute.MAX_HEALTH).setBaseValue(s.health());
@@ -130,7 +130,7 @@ final class StudioService implements Listener {
             if (!w.isValid() || rigs.get(w.getUniqueId()) != r) continue;
             Spec s = spec(w);
             // Keep the legacy display cadence except for fast vertical hitbox changes.
-            boolean hopping = s.engine().directed() || s.engine().movement() != null || !s.engine().events().isEmpty() || !s.animations().isEmpty();
+            boolean hopping = s.engine().trees() || w.isInsideVehicle() || s.engine().directed() || s.engine().movement() != null || !s.engine().events().isEmpty() || !s.animations().isEmpty();
             if (!fullTick && !hopping) {
                 r.controller.update(w, w.isSitting(), 0);
                 continue;
@@ -147,7 +147,7 @@ final class StudioService implements Listener {
                 r.hit.setInteractionHeight(s.worldHeight()*age);
             }
             float speed = (float)Math.hypot(dx, dz) * (hopping ? 4 : 2);
-            if (s.engine().hopOnly()) speed = 0;
+            if (s.engine().hopOnly() || w.isInsideVehicle()) speed = 0;
             var playback = r.controller.update(w, w.isSitting(), speed);
             if (publisher != null) publisher.push(w.getUniqueId(), w.getEntityId(), r.controller.state());
             var poses = StudioPose.transforms(s, r.joints, w.getTicksLived(), scale, w.isSitting(), speed, playback);
@@ -217,7 +217,7 @@ final class StudioService implements Listener {
             if (rig != null) rig.controller.react("fed", w.getTicksLived());
             for (Entity other : w.getNearbyEntities(5, 3, 5)) {
                 if (other instanceof Wolf mate && spec(mate)==s && mate.getAge()==0 && mate.getLoveModeTicks()>0) {
-                    spawn(w.getLocation(), s, true);
+                    PaperWildlife.born(spawn(w.getLocation(), s, true), w, mate);
                     w.setAge(6000);
                     mate.setAge(6000);
                     mate.setLoveModeTicks(0);

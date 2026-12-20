@@ -23,6 +23,7 @@ import org.bukkit.entity.Wolf;
 final class StudioController {
     private static final NamespacedKey HOLD = new NamespacedKey("studio", "hold");
     private final Spec spec;
+    private final PaperWildlife wildlife;
     private boolean held;
     private CreatureEngine.State state;
     private final CreatureEngine.Controller controller;
@@ -32,8 +33,9 @@ final class StudioController {
 
     StudioController(Spec spec, Wolf proxy, NamespacedKey species) {
         this.spec = spec;
+        wildlife = new PaperWildlife(proxy, spec, species);
         controller = new CreatureEngine.Controller(spec);
-        driver = new PaperDriver(proxy, spec, controller, species);
+        driver = new PaperDriver(proxy, spec, controller, species, wildlife);
         // Keep swimming physics but no hunting, begging, leaping, breeding or target goals.
         var goals = Bukkit.getMobGoals();
         for (var goal : java.util.List.copyOf(goals.getAllGoals(proxy)))
@@ -59,6 +61,7 @@ final class StudioController {
     }
 
     void react(String trigger, int tick) {
+        if (trigger.equals("hurt")) wildlife.hurt();
         if (controller.spatial != null && trigger.equals("hurt")) controller.spatial.interrupt();
         controller.events.fire(trigger, tick);
     }
@@ -164,7 +167,7 @@ final class StudioController {
         var engine = spec.engine();
         int tick = mob.getTicksLived();
         double health = mob.getHealth() / mob.getAttribute(Attribute.MAX_HEALTH).getValue();
-        boolean water = mob.isInWater(), airborne = !mob.isOnGround() && !water;
+        boolean water = mob.isInWater(), airborne = !mob.isOnGround() && !water && !mob.isInsideVehicle();
         if (!engine.phases().isEmpty() && phase != engine.phase(health)) applyStats(mob);
         if (!mob.isDead()) driver.tick(tick, health, sitting || mob.isInsideVehicle());
         var v = mob.getVelocity();
@@ -176,11 +179,14 @@ final class StudioController {
         hold(mob, !water && !mob.isInsideVehicle() && (engine.hopOnly() || controller.events.paused(tick)));
         if (controller.spatial != null) steer(mob, sitting || mob.isInsideVehicle() || mob.isDead(), tick);
         if (!mob.isDead() && ((!engine.spatial() && engine.movement() != null) || controller.events.hopRequested())) {
-            var move = controller.motion.step(tick, mob.isOnGround(), sitting || water || mob.isInsideVehicle() || controller.spatial != null && controller.spatial.pose() != 0,
+            var move = controller.motion.step(tick, mob.isOnGround(), sitting || water || mob.isInsideVehicle() || wildlife.climbing() || controller.spatial != null && controller.spatial.pose() != 0,
                 engine.movement() == null || engine.spatial() ? null : path(mob), new Velocity(v.getX(), v.getY(), v.getZ()));
             if (controller.motion.beganPreparation(tick)) effects(mob);
             if (move != null) mob.setVelocity(new Vector(move.x(), move.y(), move.z()));
         }
+        wildlife.tick(controller.events.paused(tick));
+        controller.gripping = wildlife.trees.gripping();
+        controller.resting = wildlife.trees.resting();
         state = controller.state(tick, sitting, airborne, speed, health);
         return controller.playback(tick, sitting, airborne, speed > .04f, speed > .65f);
     }

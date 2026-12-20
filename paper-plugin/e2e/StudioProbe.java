@@ -65,6 +65,97 @@ public final class StudioProbe extends JavaPlugin implements Listener {
         try { step(); }
         catch (Throwable e) { done = true; getLogger().severe("PROBE_FAIL " + e); }
     }
+    private final Family studio = new Family(true, 6, -1), original = new Family(false, 9, 1);
+    private final class Family {
+        private final boolean custom;
+        private final int x, side;
+        private Wolf adult, mate, baby;
+        private int rested;
+        private boolean mounted, released;
+        private double health;
+        Family(boolean custom, int x, int side) { this.custom = custom; this.x = x; this.side = side; }
+        private Wolf spawn(double offset, boolean child) {
+            var at = new Location(world, x + .5 + side * offset, 100, 4.5);
+            if (!custom) {
+                // Use the real spawn path: it registers the monkey before Geyser sees the wolf.
+                check(Bukkit.dispatchCommand(Bukkit.getConsoleSender(), "monkey spawn wild 1 " + at.getX() + " 100 4.5"), "spawn command");
+                return world.getEntitiesByClass(Wolf.class).stream().filter(w -> w.getLocation().distanceSquared(at) < .01
+                    && w.getPersistentDataContainer().has(NamespacedKey.fromString("longnosemonkey:monkey"), PersistentDataType.BYTE))
+                    .findFirst().orElseThrow();
+            }
+            return world.spawn(at, Wolf.class, w -> {
+                var data = w.getPersistentDataContainer();
+                data.set(NamespacedKey.fromString("longnosemonkey:studio"), PersistentDataType.STRING, "climber");
+                if (child) {
+                    w.setBaby();
+                    data.set(NamespacedKey.fromString("longnosemonkey:parents"), PersistentDataType.STRING,
+                        adult.getUniqueId() + "," + java.util.UUID.randomUUID());
+                }
+            });
+        }
+        boolean advance(int time) {
+            if (released) return true;
+            String name = custom ? "Studio" : "Monkey";
+            if (time == 1) {
+                for (int y = 100; y <= 105; y++) world.getBlockAt(x, y, 4).setType(Material.JUNGLE_LOG);
+                world.getBlockAt(x, 105, 5).setType(Material.JUNGLE_LEAVES);
+                adult = spawn(3, false);
+                // Without a viewer Studio has no feeding interaction. Exercise saved ancestry instead.
+                if (custom && viewer == null) baby = spawn(4, true);
+                else mate = spawn(4, false);
+            }
+            if (time == 4 && mate != null) {
+                for (Wolf parent : java.util.List.of(mate, adult)) {
+                    if (custom) {
+                        viewer.getInventory().setItemInMainHand(new ItemStack(Material.SWEET_BERRIES));
+                        Bukkit.getPluginManager().callEvent(new PlayerInteractEntityEvent(viewer, parent));
+                        viewer.getInventory().setItemInMainHand(null);
+                    } else parent.setLoveModeTicks(600);
+                }
+            }
+            if (baby == null) {
+                check(time < 150, name + " breeding did not produce a child with both parent UUIDs");
+                for (Wolf child : world.getEntitiesByClass(Wolf.class)) {
+                    if (child.isAdult()) continue;
+                    String ids = child.getPersistentDataContainer().getOrDefault(NamespacedKey.fromString("longnosemonkey:parents"), PersistentDataType.STRING, "");
+                    if (ids.equals(adult.getUniqueId() + "," + mate.getUniqueId()) || ids.equals(mate.getUniqueId() + "," + adult.getUniqueId())) {
+                        baby = child;
+                        getLogger().info("METRICS " + name + " birth recorded both parents");
+                        break;
+                    }
+                }
+                if (baby == null) return false;
+            }
+            if (!mounted) {
+                check(time < 180, name + " failed to mount");
+                if (baby.getVehicle() == null) return false;
+                if (mate != null && baby.getVehicle() == mate) adult = mate;
+                check(baby.getVehicle() == adult, name + " mounted unrelated adult");
+                mounted = true;
+                health = baby.getHealth();
+                adult.damage(1);
+            }
+            check(time < 330, name + " failed to climb or return: " + adult.getLocation() + " rest=" + rested);
+            if (rested < 10 || !adult.isOnGround()) {
+                check(baby.getVehicle() == adult && adult.getPassengers().size() == 1, name + " lost rider");
+                if (adult.getY() > 104.98 && rested < 10) {
+                    check(baby.getY() > adult.getY() && baby.getAge() > -24000, name + " riding and aging");
+                    if (++rested == 1) baby.setAge(-11999);
+                    if (custom && rested == 5) for (Wolf proxy : java.util.List.of(adult, baby)) {
+                        var at = proxy.getLocation();
+                        check(world.getEntitiesByClass(Interaction.class).stream().anyMatch(h -> h.getLocation().distance(at) < .01), "climbing hitbox");
+                        check(world.getEntitiesByClass(ItemDisplay.class).stream().anyMatch(d -> d.getLocation().distance(at) < .01), "climbing rig");
+                    }
+                    if (rested == 10) adult.setSitting(true);
+                }
+            } else if (!baby.isInsideVehicle() && baby.isOnGround()) {
+                check(baby.isValid() && baby.getHealth() == health && baby.getAge() > -11999, name + " safe dismount");
+                getLogger().info("METRICS " + name + " carried its growing baby up five blocks and released on ground");
+                released = true;
+            }
+            return released;
+        }
+    }
     private void step() {
         tick++;
         if (tick == 15) {
@@ -77,6 +168,15 @@ public final class StudioProbe extends JavaPlugin implements Listener {
         if (tick < 20) return;
         // Give the late client time to connect during the six-second pet reaction.
         int combat = tick - (viewer == null ? 0 : 90);
+        if (combat > 180) {
+            boolean first = studio.advance(combat - 180);
+            boolean second = original.advance(combat - 180);
+            if (first && second) {
+                done = true;
+                getLogger().info("PROBE_PASS");
+            }
+            return;
+        }
         if (combat > 161) {
             if (combat == 162) {
                 check(!trackedHit.isValid() && world.getEntitiesByClass(ItemDisplay.class).isEmpty(), "despawn cleanup");
@@ -98,8 +198,6 @@ public final class StudioProbe extends JavaPlugin implements Listener {
             getLogger().info("METRICS Frostbun impact HP=" + dummy.getHealth());
             dummy.remove();
             wolf.remove();
-            done = true;
-            getLogger().info("PROBE_PASS");
             return;
         }
         var pos = wolf.getLocation();

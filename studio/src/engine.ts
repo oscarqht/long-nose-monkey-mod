@@ -231,6 +231,10 @@ export const engine = z
       .strictObject({
         followOwner: z.boolean().optional(),
         wander: z.boolean().optional(),
+        treeSeeking: z.enum(["idle", "danger", "both"]).optional(),
+        maxClimbHeight: z.int().min(2).max(24).optional(),
+        canopyTicks: z.int().min(20).max(1200).optional(),
+        carryOffspring: z.boolean().optional(),
       })
       .optional(),
     phases: z
@@ -242,6 +246,14 @@ export const engine = z
       )
       .optional(),
   })
+  .refine(
+    (e) =>
+      e.behavior?.treeSeeking
+        ? !e.movement
+        : e.behavior?.maxClimbHeight === undefined &&
+          e.behavior?.canopyTicks === undefined,
+    "Tree seeking requires walking movement. Enable it before setting climbing height or canopy time.",
+  )
   .refine(
     (e) => !e.phases?.length || !!e.combat,
     "Set base combat damage before adding phases",
@@ -341,6 +353,12 @@ export function exportWarnings(
   const warnings = new Set<string>();
   for (const c of creatures) {
     const e = c.engine;
+    if (e?.behavior?.treeSeeking || e?.behavior?.carryOffspring)
+      warnings.add(
+        target === "Bedrock"
+          ? "Standalone Bedrock omits tree seeking, canopy rests and parent carrying. Use Fabric or Paper with Geyser for these behaviors."
+          : `Use the latest ${target} loader for tree seeking and parent carrying.`,
+      );
     if (c.animations?.some((a) => a.hopHeight))
       warnings.add("Visual hops lift the model only, not its hitbox.");
     if (c.animations?.some((a) => a.tracks.some((t) => t.offsets || t.scales)))

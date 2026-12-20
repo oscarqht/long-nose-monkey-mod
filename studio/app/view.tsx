@@ -40,14 +40,15 @@ export default function View({
   const restart = useRef(false);
   const previous = useRef(c.animations);
   const movement = c.engine?.movement;
-  const motion = useRef(movement);
+  const motionKey = JSON.stringify([movement, c.engine?.behavior?.treeSeeking]);
+  const motion = useRef(motionKey);
   const altitude =
     movement?.type === "fly" || movement?.type === "hover"
       ? (movement.altitude ?? (movement.type === "fly" ? 3 : 1))
       : 0;
   const preview = altitude
     ? "Fly"
-    : movement?.type === "climb"
+    : movement?.type === "climb" || c.engine?.behavior?.treeSeeking
       ? "Climb"
       : movement?.type === "swim" || movement?.type === "amphibious"
         ? "Swim"
@@ -62,15 +63,14 @@ export default function View({
         JSON.stringify(a) !==
         JSON.stringify(previous.current?.find((x) => x.trigger === a.trigger)),
     );
-    const motionChanged =
-      JSON.stringify(c.engine?.movement) !== JSON.stringify(motion.current);
+    const motionChanged = motionKey !== motion.current;
     if (motionChanged || changed) {
       set(motionChanged ? preview : label(changed!.trigger));
       play(true);
     }
     previous.current = c.animations;
-    motion.current = c.engine?.movement;
-  }, [c.animations, c.engine?.movement]);
+    motion.current = motionKey;
+  }, [c.animations, motionKey]);
   useEffect(() => {
     if (cue && c.animations?.some((a) => a.trigger === cue.trigger)) {
       restart.current = true;
