@@ -43,7 +43,23 @@ async function run() {
               },
             ],
           }
-        : { plan: "Update Moonwing", behavior: "Flies with wingbeats" };
+        : calls === 0 && messages.at(-1).content.startsWith("Q1:")
+          ? {
+              plan: "No changes",
+              behavior: "Standalone Bedrock cannot carry offspring.",
+              features: [
+                {
+                  id: "carryOffspring",
+                  request: "Carry babies",
+                  target: "Bedrock",
+                },
+              ],
+            }
+          : {
+              plan: "Update Moonwing",
+              behavior: "Flies with wingbeats",
+              features: [{ id: "flight", request: "Physical flight" }],
+            };
       res.writeHead(200, { "content-type": "application/json" });
       res.end(
         JSON.stringify({
@@ -220,10 +236,32 @@ async function run() {
             .fill("Follow friendly players");
         }
         await submit.click();
+        if (!before) {
+          await page
+            .getByText(
+              /Carry babies: Engine extension required on standalone Bedrock/,
+            )
+            .waitFor();
+          assert.equal(
+            await page.getByRole("button", { name: "Confirm plan" }).count(),
+            0,
+          );
+          assert.equal(calls, 0);
+          await page
+            .locator("textarea")
+            .fill("Just use physical flight instead");
+          await title("Send");
+        }
         await page.getByRole("button", { name: "Confirm plan" }).waitFor();
+        await page
+          .getByText(/Physical flight: Supported on Fabric/)
+          .last()
+          .waitFor();
         assert.equal(
           await page.locator("article .user").last().textContent(),
-          `Q1: Glide between wingbeats\nQ2: ${before === 1 ? "Follow friendly players" : "Stay friendly"}`,
+          !before
+            ? "Just use physical flight instead"
+            : `Q1: Glide between wingbeats\nQ2: ${before === 1 ? "Follow friendly players" : "Stay friendly"}`,
         );
         assert.equal(calls, before);
         await click("Confirm plan");
@@ -403,6 +441,32 @@ async function run() {
     await click("Behavior");
     await page.getByLabel("Temperament").selectOption("Neutral");
     const movement = page.getByRole("combobox", { name: "Movement" });
+    await movement.selectOption("walk");
+    const trees = page.getByLabel("Seek trees");
+    await trees.selectOption("both");
+    await page
+      .locator('.play [aria-pressed="true"]')
+      .filter({ hasText: "Climb" })
+      .waitFor();
+    assert.ok(await movement.isDisabled());
+    assert.equal(
+      await page.getByLabel("Max climb (blocks)").inputValue(),
+      "16",
+    );
+    assert.equal(
+      await page.getByLabel("Canopy rest (ticks)").inputValue(),
+      "160",
+    );
+    await page.getByLabel("Carry offspring").selectOption("on");
+    await page.getByText(/One baby rides its parent/).waitFor();
+    assert.ok(
+      await page
+        .getByLabel("Breeding item")
+        .getByRole("option", { name: "none" })
+        .isDisabled(),
+    );
+    await page.getByLabel("Carry offspring").selectOption("off");
+    await trees.selectOption("off");
     for (const [profile, action] of [
       ["swim", "Swim"],
       ["amphibious", "Swim"],

@@ -26,7 +26,7 @@ final class FabricDriver extends CreatureDriver<LivingEntity> {
     }
     void tick() {
         var owner = mob.getOwner();
-        step(mob.tickCount, (double)mob.getHealth()/mob.getMaxHealth(), mob.isOrderedToSit() || mob.isPassenger() || mob.isInLove(),
+        step(mob.tickCount, (double)mob.getHealth()/mob.getMaxHealth(), mob.isOrderedToSit() || mob.isPassenger() || mob.isInLove() || mob.wildlifeNavigating(),
             mob.isTame(), owner, attacker(mob), attacker(owner));
     }
     protected Object worldId() { return level().dimension(); }
@@ -49,7 +49,10 @@ final class FabricDriver extends CreatureDriver<LivingEntity> {
     }
     @Override protected boolean inWater() { return mob.isInWater(); }
     protected void go(Vector3d to, double speed) { mob.getNavigation().moveTo(to.x, to.y, to.z, speed); }
-    protected void stop() { if (!mob.isInLove() || mob.isOrderedToSit()) mob.getNavigation().stop(); }
+    protected void stop() {
+        if (mob.isPassenger() || mob.wildlifeNavigating()) return;
+        if (!mob.isInLove() || mob.isOrderedToSit()) mob.getNavigation().stop();
+    }
     protected void target(LivingEntity e) {
         if (mob.getTarget() != e) mob.setTarget(e);
         if (e != null) mob.getLookControl().setLookAt(e, 30, 30);

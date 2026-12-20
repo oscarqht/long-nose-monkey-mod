@@ -732,6 +732,8 @@ export function fabricJar(loader: Uint8Array, creatures: Creature[]) {
     metadata.id !== "longnosemonkey" ||
     !mod["com/longnosemonkey/StudioMob.class"]?.length ||
     !mod["com/longnosemonkey/FabricDriver.class"]?.length ||
+    !mod["com/longnosemonkey/TreeSequence.class"]?.length ||
+    !mod["com/longnosemonkey/CreatureFamily.class"]?.length ||
     !mod["com/longnosemonkey/SpatialMotion.class"]?.length ||
     !mod["com/longnosemonkey/CreatureCombat.class"]?.length
   )

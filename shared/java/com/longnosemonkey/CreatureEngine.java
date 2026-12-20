@@ -51,11 +51,26 @@ public record CreatureEngine(Movement movement, Physics physics, Combat combat, 
     public boolean fitCollision() { return physics == null || physics.fitCollision == null ? spatial() : physics.fitCollision; }
     public record Physics(Boolean fallDamage, Boolean fitCollision, Double stepHeight) { }
     public record Combat(Double damage) { }
-    public record Behavior(Boolean followOwner, Boolean wander) { }
+    public record Behavior(Boolean followOwner, Boolean wander, String treeSeeking, Integer maxClimbHeight,
+                           Integer canopyTicks, Boolean carryOffspring) {
+        public static final Behavior MONKEY = new Behavior(true, true, "both", 16, 160, true);
+        public Behavior {
+            if (treeSeeking == null) check(maxClimbHeight == null && canopyTicks == null);
+            else {
+                check(List.of("idle", "danger", "both").contains(treeSeeking));
+                if (maxClimbHeight == null) maxClimbHeight = 16;
+                if (canopyTicks == null) canopyTicks = 160;
+                check(maxClimbHeight >= 2 && maxClimbHeight <= 24 && canopyTicks >= 20 && canopyTicks <= 1200);
+            }
+        }
+        public boolean carries() { return Boolean.TRUE.equals(carryOffspring); }
+    }
+    public boolean trees() { return behavior != null && behavior.treeSeeking != null; }
     public record Phase(double belowHealth, double speed, Double damage) { }
 
     public boolean directed() { return spatial() || !personality.isEmpty() || !rules.isEmpty() || !attacks.isEmpty(); }
     public CreatureEngine {
+        check(movement == null || behavior == null || behavior.treeSeeking == null);
         personality = personality == null ? Map.of() : Map.copyOf(personality);
         personality.forEach((k,v) -> check(CreatureBrain.TRAITS.contains(k) && v >= 0 && v <= 1));
         rules = rules == null ? List.of() : List.copyOf(rules);
@@ -105,6 +120,9 @@ public record CreatureEngine(Movement movement, Physics physics, Combat combat, 
         public final MovementController motion;
         public final SpatialMotion spatial;
         public final CreatureEvents events;
+        // A tree grip uses the existing climb pose, then idle while resting in the crown.
+        public boolean gripping, resting;
+        public int pose() { return gripping && !resting ? SpatialMotion.CLIMB : spatial == null ? 0 : spatial.pose(); }
         private int sequence;
         private Clip reaction;
         private int started;
@@ -129,7 +147,8 @@ public record CreatureEngine(Movement movement, Physics physics, Combat combat, 
         }
         public State state(int tick, boolean sitting, boolean airborne, float speed, double health) {
             boolean active = active(tick);
-            int movement = sitting ? 3 : spatial != null && spatial.pose() != 0 ? spatial.pose()
+            if (resting) airborne = false;
+            int movement = sitting ? 3 : resting ? 0 : pose() != 0 ? pose()
                 : airborne ? 4 : spec.engine().hopOnly() ? 0 : speed > .65f ? 2 : speed > .04f ? 1 : 0;
             return new State(active ? spec.animations().indexOf(reaction) + 1 : 0, sequence,
                 active ? tick - started : 0, movement, phaseNumber(health), airborne);
@@ -147,7 +166,8 @@ public record CreatureEngine(Movement movement, Physics physics, Combat combat, 
         }
         public Playback playback(float ticks, boolean sitting, boolean airborne, boolean moving, boolean running) {
             if (spec.engine().hopOnly()) moving = false;
-            int pose = sitting || spatial == null ? 0 : spatial.pose();
+            if (resting) airborne = moving = running = false;
+            int pose = sitting ? 0 : pose();
             if (active(ticks)) return new Playback(reaction, ticks - started, pose);
             Clip clip = switch (pose) {
                 case SpatialMotion.FLIGHT -> spec.clip("fly");

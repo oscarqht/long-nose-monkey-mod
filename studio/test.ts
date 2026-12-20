@@ -1,4 +1,10 @@
-import { confirmation, readInterview, hasConfirmation } from "./src/grilling";
+import { capabilityCatalog } from "./src/capabilities";
+import {
+  confirmation,
+  grilling,
+  readInterview,
+  hasConfirmation,
+} from "./src/grilling";
 import {
   advance,
   arena,
@@ -30,6 +36,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { unzipSync, strFromU8, zipSync } from "fflate";
 import { decode } from "fast-png";
 import {
+  animationPrompt,
   dimensions,
   collision,
   sample,
@@ -650,7 +657,20 @@ test("generation commits after disconnect and preserves concurrent changes", asy
   const initial = await GET().json(),
     pack = initial.packs[0];
   const controller = new AbortController();
-  const request = (revision: string, stream: boolean, confirmed = true) =>
+  const seal = readInterview(
+    JSON.stringify({
+      plan: "Make a seal.",
+      behavior: "Swims.",
+      features: [{ id: "swimming", request: "Swim" }],
+    }),
+    true,
+  );
+  const request = (
+    revision: string,
+    stream: boolean,
+    confirmed = true,
+    review = seal,
+  ) =>
     generate(
       new Request("http://localhost/api/generate", {
         method: "POST",
@@ -661,11 +681,12 @@ test("generation commits after disconnect and preserves concurrent changes", asy
         signal:
           stream && !controller.signal.aborted ? controller.signal : undefined,
         body: JSON.stringify({
+          proposal: review.kind === "plan" ? review.proposal : undefined,
           messages: confirmed
             ? [
                 {
                   role: "assistant",
-                  content: "Plan: Make a seal.\nBehavior: Swims.",
+                  content: review.text,
                 },
                 { role: "user", content: confirmation },
               ]
@@ -680,6 +701,15 @@ test("generation commits after disconnect and preserves concurrent changes", asy
     );
   const revision = initial.revisions[pack.id];
   assert.equal((await request(revision, false, false)).status, 400);
+  const unsupported = readInterview(
+    JSON.stringify({
+      plan: "Carry a baby.",
+      behavior: "Standalone Bedrock.",
+      features: [{ id: "carryOffspring", request: "Carry", target: "Bedrock" }],
+    }),
+    true,
+  );
+  assert.equal((await request(revision, false, true, unsupported)).status, 400);
   const stream = await request(revision, true);
   assert.equal(stream.status, 200);
   controller.abort();
@@ -1609,10 +1639,154 @@ test("arena releases invalid holds and matches Java recovery boundaries", () => 
   );
 });
 
+test("plans and generation share physical capabilities, not output instructions", () => {
+  for (const prompt of [grilling, animationPrompt]) {
+    assert.ok(prompt.includes(capabilityCatalog));
+    for (const key of [
+      "hop_only",
+      "wallClimbing",
+      "treeSeeking",
+      "carryOffspring",
+      "engine.attacks",
+    ])
+      assert.ok(prompt.includes(key));
+  }
+  assert.ok(!grilling.includes("Include only changed sections"));
+  const plan = (...features: object[]) =>
+    readInterview(
+      JSON.stringify({
+        plan: "Climb trees",
+        behavior: "Rest by the leaves",
+        features,
+      }),
+      true,
+    );
+  const tree = { id: "treeSeeking", request: "Find a tree" };
+  const branch = { id: "branchTravel", request: "Leap across branches" };
+  const mixed = plan(tree, branch, {
+    id: "collision",
+    request: "Hitbox",
+    target: "Paper",
+  });
+  assert.equal(mixed.kind, "plan");
+  assert.equal(mixed.blocked, false);
+  assert.throws(() => plan());
+  assert.throws(() =>
+    readInterview(JSON.stringify({ plan: "Climb", behavior: "Rest" }), true),
+  );
+  for (const review of [
+    mixed,
+    plan({ ...tree, target: "Fabric" }),
+    plan({ ...tree, target: "Paper" }),
+  ]) {
+    assert.equal(review.kind, "plan");
+    assert.ok(
+      hasConfirmation(
+        [
+          { role: "assistant", content: review.text },
+          { role: "user", content: confirmation },
+        ],
+        review.proposal,
+      ),
+    );
+  }
+  assert.match(
+    mixed.text,
+    /Find a tree: Supported on Fabric and Paper\/Geyser/,
+  );
+  assert.match(mixed.text, /Hitbox: Partially supported on Paper/);
+  assert.match(mixed.text, /Leap across branches: Engine extension required/);
+  for (const blocked of [plan(branch), plan({ ...tree, target: "Bedrock" })]) {
+    assert.equal(blocked.kind, "plan");
+    assert.ok(blocked.blocked);
+    assert.ok(
+      !hasConfirmation(
+        [
+          { role: "assistant", content: blocked.text },
+          { role: "user", content: confirmation },
+        ],
+        blocked.proposal,
+      ),
+    );
+  }
+  assert.throws(() => plan({ ...tree, status: "Supported" }));
+  assert.throws(() => plan({ ...tree, id: "invented" }));
+});
+
+test("tree and family behavior round-trips through generation, editor and Java exports", () => {
+  const behavior = {
+    treeSeeking: "both",
+    maxClimbHeight: 24,
+    canopyTicks: 20,
+    carryOffspring: true,
+  };
+  const c = parseReply(
+    JSON.stringify({ message: "Updated", engine: { behavior } }),
+    sample(1),
+  ).creature;
+  const html = renderToStaticMarkup(
+    createElement(EngineFields, { c, edit() {} }),
+  );
+  for (const label of [
+    "Seek trees",
+    "Max climb",
+    "Canopy rest",
+    "Carry offspring",
+  ])
+    assert.ok(html.includes(label));
+  for (const target of ["Fabric", "Paper"] as const) {
+    const files = unzipSync(bundle(target, [c]));
+    assert.deepEqual(
+      JSON.parse(strFromU8(files["creatures.json"])).creatures[0].engine
+        .behavior,
+      behavior,
+    );
+  }
+  const jar = unzipSync(
+    fabricJar(readFileSync("public/Fabric-loader.jar"), [c]),
+  );
+  assert.ok(jar["com/longnosemonkey/CreatureFamily.class"]);
+  delete jar["com/longnosemonkey/TreeSequence.class"];
+  assert.throws(() => fabricJar(zipSync(jar), [c]), /outdated/);
+  assert.match(exportWarnings("Bedrock", [c]).join(" "), /omits tree seeking/);
+  const addon = unzipSync(bundle("Bedrock", [c]));
+  const bp = unzipSync(addon["Woodland-BP.mcpack"]);
+  const native = strFromU8(bp[`entities/${c.id}.json`]);
+  assert.match(native, /minecraft:breedable/);
+  assert.doesNotMatch(
+    native,
+    /treeSeeking|carryOffspring|minecraft:rideable|minecraft:can_climb/,
+  );
+  for (const invalid of [
+    { treeSeeking: "walls" },
+    { canopyTicks: 30 },
+    { maxClimbHeight: 4 },
+    { ...behavior, maxClimbHeight: 1 },
+    { ...behavior, maxClimbHeight: 25 },
+    { ...behavior, canopyTicks: 19 },
+    { ...behavior, canopyTicks: 1201 },
+    { ...behavior, canopyTicks: 20.5 },
+    { carryOffspring: "true" },
+    { script: "run" },
+  ])
+    assert.throws(() =>
+      pack.parse({
+        version: 1,
+        creatures: [{ ...c, engine: { behavior: invalid } }],
+      }),
+    );
+  for (const invalid of [
+    { ...c, breed: "none" },
+    { ...c, engine: { behavior, movement: { type: "climb" } } },
+  ])
+    assert.throws(() => pack.parse({ version: 1, creatures: [invalid] }));
+});
+
 test("grilling requires a round, behavior and separate confirmation", () => {
   const plan = JSON.stringify({
     plan: "Add wings",
     behavior: "Glides when falling",
+    features: [{ id: "animation", request: "Glide pose" }],
   });
   const round = JSON.stringify({
     questions: [
@@ -1628,25 +1802,39 @@ test("grilling requires a round, behavior and separate confirmation", () => {
     assert.throws(() => readInterview('{"resize":{"height":60}}', interviewed));
     assert.throws(() => readInterview('{"plan":"Add wings"}', interviewed));
   }
-  const proposal = {
-    role: "assistant",
-    content: readInterview(plan, true).text,
-  };
+  const review = readInterview(plan, true);
+  assert.equal(review.kind, "plan");
+  const proposal = { role: "assistant", content: review.text };
   const approved = [proposal, { role: "user", content: confirmation }];
-  assert.ok(!hasConfirmation([proposal, { role: "user", content: "yes" }]));
-  assert.ok(hasConfirmation(approved));
   assert.ok(
-    !hasConfirmation([
-      ...approved,
-      { role: "assistant", content: "Done" },
-      { role: "user", content: "Another edit" },
-    ]),
+    !hasConfirmation(
+      [proposal, { role: "user", content: "yes" }],
+      review.proposal,
+    ),
+  );
+  assert.ok(hasConfirmation(approved, review.proposal));
+  assert.ok(!hasConfirmation(approved, undefined));
+  assert.ok(
+    !hasConfirmation(approved, { ...review.proposal, behavior: "Changed" }),
   );
   assert.ok(
-    hasConfirmation([
-      ...approved,
-      { role: "assistant", content: "invalid" },
-      { role: "user", content: "Correct your previous reply: invalid" },
-    ]),
+    !hasConfirmation(
+      [
+        ...approved,
+        { role: "assistant", content: "Done" },
+        { role: "user", content: "Another edit" },
+      ],
+      review.proposal,
+    ),
+  );
+  assert.ok(
+    hasConfirmation(
+      [
+        ...approved,
+        { role: "assistant", content: "invalid" },
+        { role: "user", content: "Correct your previous reply: invalid" },
+      ],
+      review.proposal,
+    ),
   );
 });

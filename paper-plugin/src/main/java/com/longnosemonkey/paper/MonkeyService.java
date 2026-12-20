@@ -78,6 +78,7 @@ public final class MonkeyService implements Listener {
 
 	private static final class State {
 		final Wolf wolf;
+		final PaperWildlife wildlife;
 		int ambient;
 		double stepDistance;
 		double lastX, lastY, lastZ;
@@ -86,6 +87,7 @@ public final class MonkeyService implements Listener {
 
 		State(final Wolf wolf, final int ambient) {
 			this.wolf = wolf;
+			this.wildlife = new PaperWildlife(wolf, null, null);
 			this.ambient = ambient;
 			this.lastX = wolf.getX();
 			this.lastY = wolf.getY();
@@ -246,6 +248,7 @@ public final class MonkeyService implements Listener {
 			if (!wolf.isValid()) {
 				continue;
 			}
+			s.wildlife.tick(false);
 			double dx = wolf.getX() - s.lastX, dy = wolf.getY() - s.lastY, dz = wolf.getZ() - s.lastZ;
 			s.lastX = wolf.getX();
 			s.lastY = wolf.getY();
@@ -484,6 +487,7 @@ public final class MonkeyService implements Listener {
 		Player feeder = feederId == null ? null : Bukkit.getPlayer(feederId);
 		boolean tame = a.isTamed() && b.isTamed();
 		Wolf baby = spawn(a.getLocation(), CreatureSpawnEvent.SpawnReason.BREEDING, true, w -> {
+			PaperWildlife.born(w, a, b);
 			if (tame) {
 				UUID owner = MonkeyRules.babyOwner(feederId, a.getOwnerUniqueId(), b.getOwnerUniqueId());
 				w.setTamed(true);
@@ -599,6 +603,7 @@ public final class MonkeyService implements Listener {
 		State s = this.states.get(wolf.getUniqueId());
 		if (s != null) {
 			s.lastHurt = this.tick;
+			s.wildlife.hurt();
 			s.lastAttacker = event instanceof EntityDamageByEntityEvent byEntity ? byEntity.getDamager().getLocation() : null;
 		}
 		if (wolf.getHealth() - event.getFinalDamage() > 0) {

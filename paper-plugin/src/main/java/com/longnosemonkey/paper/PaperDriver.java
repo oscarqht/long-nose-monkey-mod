@@ -13,14 +13,16 @@ import org.joml.Vector3d;
 
 final class PaperDriver extends CreatureDriver<LivingEntity> {
     private final Wolf proxy;
+    private final PaperWildlife wildlife;
     private final NamespacedKey species;
     private LivingEntity attacker, ownerAttacker;
     private int hurtAt, ownerHurtAt;
     boolean applying;
 
-    PaperDriver(Wolf proxy, CreaturePack.Spec spec, CreatureEngine.Controller controller, NamespacedKey species) {
+    PaperDriver(Wolf proxy, CreaturePack.Spec spec, CreatureEngine.Controller controller, NamespacedKey species, PaperWildlife wildlife) {
         super(proxy, spec, controller);
         this.proxy = proxy;
+        this.wildlife = wildlife;
         this.species = species;
     }
     void attacked(LivingEntity source, boolean owner) {
@@ -30,7 +32,7 @@ final class PaperDriver extends CreatureDriver<LivingEntity> {
     void tick(int tick, double hp, boolean resting) {
         if (tick - hurtAt > 100) attacker = null;
         if (tick - ownerHurtAt > 100) ownerAttacker = null;
-        step(tick, hp, resting, proxy.isTamed(), proxy.getOwner() instanceof Player p ? p : null, attacker, ownerAttacker);
+        step(tick, hp, resting || wildlife.navigating(), proxy.isTamed(), proxy.getOwner() instanceof Player p ? p : null, attacker, ownerAttacker);
     }
     protected Object worldId() { return self.getWorld().getUID(); }
     private Location loc(Vector3d v) { return new Location(self.getWorld(), v.x, v.y, v.z); }
@@ -57,7 +59,10 @@ final class PaperDriver extends CreatureDriver<LivingEntity> {
     protected Collection<LivingEntity> nearby(Vector3d at, double r) { return self.getWorld().getNearbyLivingEntities(loc(at), r); }
     @Override protected boolean inWater() { return proxy.isInWater(); }
     protected void go(Vector3d to, double speed) { proxy.getPathfinder().moveTo(loc(to), speed); }
-    protected void stop() { proxy.getPathfinder().stopPathfinding(); }
+    protected void stop() {
+        // A mounted mob's pathfinder can resolve to its vehicle's navigation.
+        if (!proxy.isInsideVehicle() && !wildlife.navigating()) proxy.getPathfinder().stopPathfinding();
+    }
     protected void target(LivingEntity e) {
         if (proxy.getTarget() != e) proxy.setTarget(e);
         if (e != null) proxy.lookAt(e);

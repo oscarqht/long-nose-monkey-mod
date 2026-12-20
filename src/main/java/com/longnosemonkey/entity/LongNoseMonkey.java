@@ -23,6 +23,8 @@ import net.minecraft.world.entity.EntitySpawnReason;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.TamableAnimal;
+import com.longnosemonkey.WildlifeAnimal;
+import com.longnosemonkey.CreatureEngine;
 import net.minecraft.world.entity.ai.attributes.AttributeSupplier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.ai.goal.AvoidEntityGoal;
@@ -67,7 +69,8 @@ import org.jspecify.annotations.Nullable;
  *   <li>Breeding: melon slices, wild or tame. A baby is tame only when both parents are tame.</li>
  * </ul>
  */
-public class LongNoseMonkey extends TamableAnimal {
+public class LongNoseMonkey extends WildlifeAnimal {
+	@Override protected CreatureEngine.Behavior behavior() { return CreatureEngine.Behavior.MONKEY; }
 	private static final EntityDataAccessor<Integer> DATA_COLLAR_COLOR = SynchedEntityData.defineId(LongNoseMonkey.class, EntityDataSerializers.INT);
 	private static final DyeColor DEFAULT_COLLAR_COLOR = DyeColor.RED;
 	public static final double WILD_MAX_HEALTH = 10.0;
@@ -298,6 +301,7 @@ public class LongNoseMonkey extends TamableAnimal {
 			baby.setTame(true, true);
 			baby.setCollarColor(DyeColor.getMixedColor(level, this.getCollarColor(), other.getCollarColor()));
 		}
+		if (baby != null && partner instanceof LongNoseMonkey) baby.family.born(getUUID(), partner.getUUID());
 		return baby;
 	}
 

@@ -118,6 +118,7 @@ public record CreaturePack(int version, List<Spec> creatures) {
             fields(a.getAsJsonObject(), CreatureCombat.Attack.class, "id", "range", "damage", "windup", "cooldown", "recovery");
         if (engine.has("projectiles")) for (var p : engine.getAsJsonArray("projectiles"))
             fields(p.getAsJsonObject(), CreatureCombat.Projectile.class, "id", "trajectory", "speed", "lifetime");
+        if (engine.has("behavior")) fields(engine.getAsJsonObject("behavior"), CreatureEngine.Behavior.class);
         if (engine.has("physics")) fields(engine.getAsJsonObject("physics"), CreatureEngine.Physics.class, "fallDamage");
         if (engine.has("movement")) fields(engine.getAsJsonObject("movement"), CreatureEngine.Movement.class, "type");
         if (!engine.has("events")) return;
@@ -158,6 +159,7 @@ public record CreaturePack(int version, List<Spec> creatures) {
                 check(s.modelScale() >= .005f && s.modelScale() <= 128f);
                 check(s.width >= .2f && s.width <= 4 && s.height >= .2f && s.height <= 4);
                 check(s.tempo >= .1f && s.tempo <= 4 && s.swing >= 0 && s.swing <= 80);
+                check(!s.breed.equals("none") || s.engine.behavior() == null || !s.engine.behavior().carries());
                 check(foods.contains(s.tame) && foods.contains(s.breed));
                 check(Set.of("none","feather","leather","emerald","bone","string","glowstone_dust").contains(s.drop));
                 check(Set.of("Neutral","Passive","Hostile").contains(s.temperament));
