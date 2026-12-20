@@ -121,7 +121,13 @@ async function run() {
         ? "invalid"
         : calls === 3
           ? JSON.stringify({
-              message: "Added a looping tilt, a seated bow and an attack snap.",
+              message:
+                "Added a looping tilt, seated bow, attack snap and fright jump.",
+              engine: {
+                events: [
+                  { on: "custom_fright", actions: [{ type: "hop", delay: 4 }] },
+                ],
+              },
               animations: [
                 {
                   name: "Curious tilt",
@@ -142,6 +148,12 @@ async function run() {
                   trigger: "sit",
                   seconds: 1,
                   tracks: [{ part: "head", frames: [[35, 0, 0]] }],
+                },
+                {
+                  name: "Startled",
+                  trigger: "custom_fright",
+                  seconds: 0.4,
+                  tracks: [{ part: "head", frames: [[-20, 0, 0]] }],
                 },
                 {
                   name: "Snap",
@@ -389,7 +401,7 @@ async function run() {
       "PASS real Next route, fixture model fallback, image, SSE, non-stream refinement and history",
     );
     await send(
-      "Tilt the head when idle, hold a bow while sitting and snap forward when attacking.",
+      "Tilt the head when idle, hold a bow while sitting, snap when attacking and jump when startled.",
     );
     await page
       .locator(".clip-name")
@@ -407,6 +419,48 @@ async function run() {
     await pause(400);
     assert.ok(held.equals(await surface.screenshot()));
     console.log("PASS animation patch, moving idle loop and held sit pose");
+    // Both clips animate only the head. Measure the bottom of the opaque model,
+    // not a label or the translucent shadow/grid. The jump outlasts its clip.
+    for (const name of ["Custom fright", "Attack"]) {
+      const rows = await page
+        .locator(".play")
+        .getByRole("button", { name, exact: true })
+        .evaluate(async (button) => {
+          const canvas =
+            document.querySelector<HTMLCanvasElement>(".scene canvas")!;
+          const probe = document.createElement("canvas");
+          probe.width = probe.height = 100;
+          const ctx = probe.getContext("2d", { willReadFrequently: true })!;
+          const rows: number[] = [];
+          const start = performance.now();
+          do {
+            await new Promise(requestAnimationFrame);
+            ctx.clearRect(0, 0, 100, 100);
+            ctx.drawImage(canvas, 0, 0, 100, 100);
+            const { data } = ctx.getImageData(0, 0, 100, 100);
+            const i = data.findLastIndex((v, i) => i % 4 === 3 && v > 240);
+            if (i < 0) throw Error("Missing creature during playback");
+            rows.push(Math.floor(i / 400));
+            if (rows.length === 1) (button as HTMLButtonElement).click();
+            if (performance.now() - start > 5000)
+              throw Error("One-shot did not finish");
+          } while (
+            rows.length < 3 ||
+            button.getAttribute("aria-pressed") === "true"
+          );
+          return rows;
+        });
+      const rise = rows[0] - Math.min(...rows);
+      assert.ok(
+        name === "Custom fright" ? rise > 12 : rise <= 1,
+        `${name}: ${rise}% rise`,
+      );
+      assert.ok(
+        Math.abs(rows.at(-1)! - rows[0]) <= 1,
+        `${name} must finish grounded`,
+      );
+    }
+    console.log("PASS rendered event takeoff, landing and grounded attack");
     await click("Fly");
     await pause(950);
     await title("Playback");

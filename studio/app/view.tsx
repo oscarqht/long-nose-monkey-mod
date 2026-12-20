@@ -1,4 +1,10 @@
-import { hopArc, loopTrigger, reaction, sampleTrack } from "../src/engine";
+import {
+  eventHops,
+  hopArc,
+  loopTrigger,
+  reaction,
+  sampleTrack,
+} from "../src/engine";
 import { rig } from "../src/rig";
 import { useEffect, useRef, useState } from "react";
 import * as T from "three";
@@ -191,6 +197,7 @@ export default function View({
       nodes.set(p.id, m);
     }
     const arc = hopArc(movement);
+    const hops = eventHops(c, arc);
     const { width, height: bodyHeight } = collision(c);
     // Keep this outside the animated hierarchy: offsets and joint scale are visual only.
     const outline = new T.Box3Helper(
@@ -232,7 +239,9 @@ export default function View({
         (movement && "jumpHeight" in movement
           ? movement.jumpHeight
           : altitude || (preview === "Climb" ? 1 : 0)),
-      ...(c.animations ?? []).map((a) => a.hopHeight ?? 0),
+      ...(c.animations ?? []).map(
+        (a) => (a.hopHeight ?? 0) + block * (hops.get(a.trigger)?.peak ?? 0),
+      ),
     );
     const player = new T.Group();
     const silhouette = new T.MeshBasicMaterial({
@@ -327,35 +336,40 @@ export default function View({
       const moving = mode === "Walk" || fast;
       const only = moving && c.engine?.movement?.type === "hop_only";
       const walking = (moving && !only) || mode === "Climb" || mode === "Swim";
+      const elapsed = t / c.tempo;
+      const action = trigger(mode);
+      const jump = hops.get(action);
       const lift =
         block *
         (moving && arc
-          ? arc.height(t / c.tempo)
+          ? arc.height(elapsed)
           : fly
             ? altitude
             : mode === "Climb"
-              ? (t / c.tempo) % 1
-              : 0);
+              ? elapsed % 1
+              : (jump?.height(elapsed) ?? 0));
       physical.visible = state.current.hitbox;
       physical.scale.setScalar(block * scale);
       physical.position.y = T.MathUtils.lerp(startLift, lift, weight);
-      const cycle = only ? arc?.phase(t / c.tempo) : undefined;
-      const pose =
-        cycle?.trigger ?? (moving && lift > 0 ? "airborne" : trigger(mode));
+      const cycle = only ? arc?.phase(elapsed) : undefined;
+      const pose = cycle?.trigger ?? (moving && lift > 0 ? "airborne" : action);
       const timed = c.animations?.find(
         (a) =>
           a.trigger === pose &&
           (!cycle || !reaction(a.trigger) || cycle.time * c.tempo < a.seconds),
       );
-      const clip =
+      let clip =
         timed ??
-        c.animations?.find(
-          (a) => a.trigger === (only ? "idle" : trigger(mode)),
-        );
+        c.animations?.find((a) => a.trigger === (only ? "idle" : action));
       const clipTime = cycle && timed ? cycle.time * c.tempo : t;
       if (!cycle && clip && reaction(clip.trigger) && t >= clip.seconds) {
-        set("Idle");
-        return;
+        if (!jump || elapsed >= jump.duration) set("Idle");
+        if (!jump) return;
+        // A short or fast pose must not cancel a delayed launch or cut off descent.
+        clip =
+          (lift > 0
+            ? c.animations?.find((a) => a.trigger === "airborne")
+            : undefined) ?? c.animations?.find((a) => a.trigger === "idle");
       }
       const procedural =
         !clip ||
