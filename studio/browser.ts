@@ -27,6 +27,25 @@ async function run() {
       res.end(JSON.stringify({ error: { message: "model not found" } }));
       return;
     }
+    if (messages[0].content.includes("grilling skill")) {
+      const reply = messages[0].content.includes("Start a fresh interview")
+        ? {
+            questions: [
+              {
+                question: "Should it fly?",
+                recommendation: "Yes, with wingbeats.",
+              },
+            ],
+          }
+        : { plan: "Update Moonwing", behavior: "Flies with wingbeats" };
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(
+        JSON.stringify({
+          choices: [{ message: { content: JSON.stringify(reply) } }],
+        }),
+      );
+      return;
+    }
     const c = sample(2);
     c.name = "Moonwing";
     c.colors[0] = "#b19ae8";
@@ -41,7 +60,7 @@ async function run() {
     if (calls >= 2) {
       context =
         context ||
-        (messages.length === 4 && messages[0].content.includes("Moonwing"));
+        (messages.length > 7 && messages[0].content.includes("Moonwing"));
       c.colors[3] = "#ffb533";
       c.tame = "carrot";
       c.parts
@@ -168,7 +187,17 @@ async function run() {
       send = async (text: string) => {
         await page.locator("textarea").fill(text);
         await pause(480);
+        const before = calls;
         await title("Send");
+        await page
+          .getByText(/Should it fly/)
+          .last()
+          .waitFor();
+        await page.locator("textarea").fill("Yes");
+        await title("Send");
+        await page.getByRole("button", { name: "Confirm plan" }).waitFor();
+        assert.equal(calls, before);
+        await click("Confirm plan");
       };
     const checkTheme = async (scheme: "light" | "dark") => {
       assert.equal(await page.getByTitle("Theme", { exact: true }).count(), 0);
@@ -287,15 +316,13 @@ async function run() {
     await page.locator("article [role=alert]").waitFor();
     await shot("recovery");
     assert.equal(await page.locator("h1").innerText(), "Moonwing");
-    await title("Send");
+    await click("Confirm plan");
     await page.locator("article [role=alert]").waitFor({ state: "hidden" });
     await page
-      .getByText(/Widened/)
+      .locator("article .assistant")
       .last()
+      .filter({ hasText: /Widened/ })
       .waitFor();
-    await page.waitForFunction(
-      () => document.querySelectorAll(".assistant").length === 4,
-    );
     await click("Behavior");
     await page.getByLabel("Temperament").selectOption("Neutral");
     const movement = page.getByRole("combobox", { name: "Movement" });

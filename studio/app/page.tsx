@@ -38,7 +38,15 @@ import View from "./view";
 import Simulation from "./simulation";
 import EngineFields from "./engine-fields";
 import { exportWarnings } from "../src/engine";
-type Turn = { role: "user" | "assistant"; text: string; images?: string[] };
+import { confirmation, grilling, readInterview } from "../src/grilling";
+
+type Turn = {
+  kind?: "questions" | "plan";
+  revision?: string | null;
+  role: "user" | "assistant";
+  text: string;
+  images?: string[];
+};
 const targets = {
   Fabric:
     "Minecraft 26.3 + Fabric API. Add the .jar directly to Mods on both sides. Includes Long-Nose Monkey; disable older copies. Restart and search Creative → Spawn Eggs.",
@@ -97,7 +105,12 @@ export default function Studio() {
     dims = dimensions(c),
     hit = collision(c),
     p = c.parts[part] ?? c.parts[0],
-    chat = list.length ? (hist[c.id] ?? []) : [],
+    chatKey = `${current?.id}:${list.length ? c.id : ""}`,
+    chat = hist[chatKey] ?? [],
+    latest = chat.at(-1),
+    interviewed = !!latest?.kind && !!revision && latest.revision === revision,
+    canConfirm =
+      interviewed && latest.kind === "plan" && !draft.trim() && !images.length,
     busy = !!progress || !!pending;
   useEffect(() => {
     try {
@@ -190,21 +203,29 @@ export default function Studio() {
     ]);
     switchTo(list.length);
   }
-  async function send() {
+  async function send(confirmPlan = false) {
     if (
       busy ||
       dirty ||
       storageError ||
       !current ||
-      (!draft.trim() && !images.length)
+      (confirmPlan ? !canConfirm : !draft.trim() && !images.length)
     )
       return;
     const chatId = list.length ? c.id : "mob_" + uuidV4().slice(0, 8);
-    const turns: Turn[] = [...chat, { role: "user", text: draft, images }],
+    const turns: Turn[] = [
+        ...chat,
+        { role: "user", text: confirmPlan ? confirmation : draft, images },
+      ],
       messages = [
         {
           role: "system",
-          content: `Design a Minecraft creature. For regular edits reply ONLY JSON {"message":"brief changes","creature":full updated object}. Keep the exact fields. Message 1-600 characters. Creature name 1-36 letters (including Chinese), digits, spaces, underscores, apostrophes or hyphens. Clip names 1-32 characters. Cuboid centers at absolute [x,y,z], +Y up +Z forward, feet y=0, 16px/block before uniform scale (optional scale 0.005..128, default 1). Width and height are BASE collision only, scaled automatically. For new creatures set scale = requested height in blocks / unscaled model height in blocks. For resize-only edits reply ONLY {"message":"brief change","resize":{"height":60}} with exactly one of height, width, length (absolute blocks) or factor (relative multiplier). Current model dimensions in blocks: ${JSON.stringify(dims)}. Player height 1.8, iron golem 2.7. Aim for at most 40 parts; count before replying. For tall designs keep every center within bounds by using smaller base geometry and uniform scale. 1-48 parts parent before child, one null root. Unique IDs ASCII lowercase snake_case <=31 starting with letter. at -48..48, size integer 1..24, motion fixed/head/leg/tail/wing, color index 0-5, six #rrggbb colors. Choices ${JSON.stringify(options)}, bounds ${JSON.stringify(ranges)}. Health integer. ${animationPrompt} Current state (overrides prior turns): ${JSON.stringify(c)}`,
+          content: !confirmPlan
+            ? `${grilling}
+${interviewed ? "Continue the current interview." : "Start a fresh interview. Return questions only."}
+${list.length ? `Editing ${JSON.stringify(c)}. Dimensions: ${JSON.stringify(dims)}` : "Creating the first creature in an empty pack."}
+Choices: ${JSON.stringify(options)}. Bounds: ${JSON.stringify(ranges)}. Only discuss supported behavior; do not promise capabilities outside these choices.`
+            : `Apply only the latest confirmed plan. ${list.length ? "Preserve all unrelated details." : "Create a new creature; the current state is only a schema example."} Design a Minecraft creature. For regular edits reply ONLY JSON {"message":"brief changes","creature":full updated object}. Keep the exact fields. Message 1-600 characters. Creature name 1-36 letters (including Chinese), digits, spaces, underscores, apostrophes or hyphens. Clip names 1-32 characters. Cuboid centers at absolute [x,y,z], +Y up +Z forward, feet y=0, 16px/block before uniform scale (optional scale 0.005..128, default 1). Width and height are BASE collision only, scaled automatically. For new creatures set scale = requested height in blocks / unscaled model height in blocks. For resize-only edits reply ONLY {"message":"brief change","resize":{"height":60}} with exactly one of height, width, length (absolute blocks) or factor (relative multiplier). Current model dimensions in blocks: ${JSON.stringify(dims)}. Player height 1.8, iron golem 2.7. Aim for at most 40 parts; count before replying. For tall designs keep every center within bounds by using smaller base geometry and uniform scale. 1-48 parts parent before child, one null root. Unique IDs ASCII lowercase snake_case <=31 starting with letter. at -48..48, size integer 1..24, motion fixed/head/leg/tail/wing, color index 0-5, six #rrggbb colors. Choices ${JSON.stringify(options)}, bounds ${JSON.stringify(ranges)}. Health integer. ${animationPrompt} Current state (overrides prior turns): ${JSON.stringify(c)}`,
         },
         ...turns.map((t) => ({
           role: t.role,
@@ -229,6 +250,27 @@ export default function Studio() {
       if (Date.now() - last > 15000) status("Waiting for more output…");
     }, 1000);
     try {
+      if (!confirmPlan) {
+        status("Reviewing creature behavior…");
+        // No destination: even a premature creature reply cannot be saved.
+        const response = await fetch("/api/generate", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ model, messages }),
+          signal: AbortSignal.timeout(providerTimeout + 5000),
+        });
+        const reply = await response.json();
+        if (!response.ok || reply.error)
+          throw Error(reply.error || "Interview failed. Retry.");
+        const turn = readInterview(reply.content, interviewed);
+        record({
+          ...hist,
+          [chatKey]: [...turns, { role: "assistant", ...turn, revision }],
+        });
+        type("");
+        attach([]);
+        return;
+      }
       let saved: PendingGeneration | undefined;
       const result = await generateReply(c, async (correction) => {
         if (correction) status("Correcting invalid creature…");
@@ -291,7 +333,11 @@ export default function Studio() {
       pick(0);
       record({
         ...hist,
-        [chatId]: [...turns, { role: "assistant", text: result.message }],
+        [chatKey]: [],
+        [`${current.id}:${chatId}`]: [
+          ...turns,
+          { role: "assistant", text: result.message },
+        ],
       });
       type("");
       attach([]);
@@ -546,7 +592,7 @@ export default function Studio() {
             title="New chat"
             disabled={busy}
             onClick={() => {
-              record({ ...hist, [c.id]: [] });
+              record({ ...hist, [chatKey]: [] });
               switchTo(idx);
             }}
           >
@@ -563,7 +609,8 @@ export default function Studio() {
               </strong>
               <p>
                 Describe a new creature or refine this one. Attach an image to
-                guide its look.
+                guide its look. We’ll check behavior and ask you to confirm a
+                plan before making changes.
               </p>
               {[
                 "Add a curious idle head tilt",
@@ -576,13 +623,29 @@ export default function Studio() {
             </>
           )}
           {chat.map((t, i) => (
-            <p key={i} className={t.role}>
+            <p key={i} className={t.role} style={{ whiteSpace: "pre-wrap" }}>
               {t.images?.map((x, j) => (
                 <img key={j} alt="Reference" src={x} />
               ))}
               {t.text}
             </p>
           ))}
+          {latest?.kind === "plan" &&
+            !busy &&
+            (interviewed ? (
+              <>
+                <p>Confirm this plan or send revisions below.</p>
+                <button
+                  className="primary"
+                  disabled={!canConfirm || dirty || !!storageError}
+                  onClick={() => send(true)}
+                >
+                  Confirm plan
+                </button>
+              </>
+            ) : (
+              <p>The pack changed. Send a message to review a new plan.</p>
+            ))}
           {progress && (
             <p role="status">
               {progress} · {seconds}s / 240s
@@ -652,7 +715,7 @@ export default function Studio() {
               className="primary"
               title="Send"
               disabled={busy || dirty || !!storageError}
-              onClick={send}
+              onClick={() => send()}
             >
               <ArrowUp />
             </button>

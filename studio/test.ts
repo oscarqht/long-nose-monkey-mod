@@ -1,3 +1,4 @@
+import { confirmation, readInterview, hasConfirmation } from "./src/grilling";
 import {
   advance,
   arena,
@@ -649,7 +650,7 @@ test("generation commits after disconnect and preserves concurrent changes", asy
   const initial = await GET().json(),
     pack = initial.packs[0];
   const controller = new AbortController();
-  const request = (revision: string, stream: boolean) =>
+  const request = (revision: string, stream: boolean, confirmed = true) =>
     generate(
       new Request("http://localhost/api/generate", {
         method: "POST",
@@ -660,7 +661,15 @@ test("generation commits after disconnect and preserves concurrent changes", asy
         signal:
           stream && !controller.signal.aborted ? controller.signal : undefined,
         body: JSON.stringify({
-          messages: [{ role: "user", content: "seal" }],
+          messages: confirmed
+            ? [
+                {
+                  role: "assistant",
+                  content: "Plan: Make a seal.\nBehavior: Swims.",
+                },
+                { role: "user", content: confirmation },
+              ]
+            : [{ role: "user", content: "seal" }],
           destination: {
             packId: pack.id,
             revision,
@@ -670,6 +679,7 @@ test("generation commits after disconnect and preserves concurrent changes", asy
       }),
     );
   const revision = initial.revisions[pack.id];
+  assert.equal((await request(revision, false, false)).status, 400);
   const stream = await request(revision, true);
   assert.equal(stream.status, 200);
   controller.abort();
@@ -1596,5 +1606,47 @@ test("arena releases invalid holds and matches Java recovery boundaries", () => 
   assert.equal(
     inspectArena(basic, { ...env, hp: 100 }, initial()).selected?.damage,
     5,
+  );
+});
+
+test("grilling requires a round, behavior and separate confirmation", () => {
+  const plan = JSON.stringify({
+    plan: "Add wings",
+    behavior: "Glides when falling",
+  });
+  const round = JSON.stringify({
+    questions: [
+      { question: "Should it glide?", recommendation: "Yes, when falling." },
+    ],
+  });
+  assert.throws(() => readInterview(plan, false));
+  for (const interviewed of [false, true]) {
+    assert.match(
+      readInterview(round, interviewed).text,
+      /Q1.*glide.*\n.*falling/s,
+    );
+    assert.throws(() => readInterview('{"resize":{"height":60}}', interviewed));
+    assert.throws(() => readInterview('{"plan":"Add wings"}', interviewed));
+  }
+  const proposal = {
+    role: "assistant",
+    content: readInterview(plan, true).text,
+  };
+  const approved = [proposal, { role: "user", content: confirmation }];
+  assert.ok(!hasConfirmation([proposal, { role: "user", content: "yes" }]));
+  assert.ok(hasConfirmation(approved));
+  assert.ok(
+    !hasConfirmation([
+      ...approved,
+      { role: "assistant", content: "Done" },
+      { role: "user", content: "Another edit" },
+    ]),
+  );
+  assert.ok(
+    hasConfirmation([
+      ...approved,
+      { role: "assistant", content: "invalid" },
+      { role: "user", content: "Correct your previous reply: invalid" },
+    ]),
   );
 });

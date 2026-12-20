@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { access } from "../../../src/pack-store";
 import { sharedPack, type Snapshot } from "../../../src/packs";
+import { hasConfirmation } from "../../../src/grilling";
 import { parseReply, sample } from "../../../src/model";
 import { providerTimeout, readPlan } from "../../../src/plan-stream";
 import { lookup } from "node:dns/promises";
@@ -168,6 +169,8 @@ export async function POST(request: Request) {
     if (last?.role !== "user" || !hasInput)
       return error(400, "Provide text or a reference image.");
     if (input.destination !== undefined) {
+      if (!hasConfirmation(input.messages))
+        return error(400, "Confirm the creature plan before generating.");
       const prepared = await prepareSave(input.destination);
       if (prepared instanceof Response) return prepared;
       save = prepared;
