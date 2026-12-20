@@ -38,10 +38,17 @@ import View from "./view";
 import Simulation from "./simulation";
 import EngineFields from "./engine-fields";
 import { exportWarnings } from "../src/engine";
-import { confirmation, grilling, readInterview } from "../src/grilling";
+import Intake from "./intake";
+import {
+  confirmation,
+  grilling,
+  readInterview,
+  type Question,
+} from "../src/grilling";
 
 type Turn = {
   kind?: "questions" | "plan";
+  questions?: Question[];
   revision?: string | null;
   role: "user" | "assistant";
   text: string;
@@ -111,6 +118,7 @@ export default function Studio() {
     reading = images.length !== attachments.length,
     latest = chat.at(-1),
     interviewed = !!latest?.kind && !!revision && latest.revision === revision,
+    intake = interviewed ? latest.questions : undefined,
     canConfirm =
       interviewed &&
       latest.kind === "plan" &&
@@ -126,8 +134,9 @@ export default function Studio() {
     }
   }, []);
   useEffect(() => {
-    end.current?.scrollIntoView({ block: "nearest" });
-  }, [hist, progress, error]);
+    if (!intake || progress || error)
+      end.current?.scrollIntoView({ block: "nearest" });
+  }, [hist, progress, error, intake]);
   function update(next: Creature[]) {
     setPacks(packs.map((x) => (x === current ? { ...x, creatures: next } : x)));
   }
@@ -246,20 +255,20 @@ export default function Studio() {
     ]);
     switchTo(list.length);
   }
-  async function send(confirmPlan = false) {
+  async function send(confirmPlan = false, answer = draft) {
     if (
       busy ||
       reading ||
       dirty ||
       storageError ||
       !current ||
-      (confirmPlan ? !canConfirm : !draft.trim() && !images.length)
+      (confirmPlan ? !canConfirm : !answer.trim() && !images.length)
     )
       return;
     const chatId = list.length ? c.id : "mob_" + uuidV4().slice(0, 8);
     const turns: Turn[] = [
         ...chat,
-        { role: "user", text: confirmPlan ? confirmation : draft, images },
+        { role: "user", text: confirmPlan ? confirmation : answer, images },
       ],
       messages = [
         {
@@ -666,14 +675,28 @@ Choices: ${JSON.stringify(options)}. Bounds: ${JSON.stringify(ranges)}. Only dis
               ))}
             </>
           )}
-          {chat.map((t, i) => (
-            <p key={i} className={t.role} style={{ whiteSpace: "pre-wrap" }}>
-              {t.images?.map((x, j) => (
-                <img key={j} alt="Reference" src={x} />
-              ))}
-              {t.text}
-            </p>
-          ))}
+          {chat.map((t, i) =>
+            t === latest && intake ? (
+              <Intake
+                key={`${chatKey}:${i}`}
+                questions={intake}
+                disabled={busy || dirty || !!storageError}
+                submit={(answer) => send(false, answer)}
+              />
+            ) : t.questions ? (
+              <details key={i}>
+                <summary>{t.questions.length} design questions</summary>
+                <p style={{ whiteSpace: "pre-wrap" }}>{t.text}</p>
+              </details>
+            ) : (
+              <p key={i} className={t.role} style={{ whiteSpace: "pre-wrap" }}>
+                {t.images?.map((x, j) => (
+                  <img key={j} alt="Reference" src={x} />
+                ))}
+                {t.text}
+              </p>
+            ),
+          )}
           {latest?.kind === "plan" &&
             !busy &&
             (interviewed ? (
@@ -698,7 +721,7 @@ Choices: ${JSON.stringify(options)}. Bounds: ${JSON.stringify(ranges)}. Only dis
           {error && <p role="alert">{error}</p>}
           <div ref={end} />
         </article>
-        <div className="composer">
+        <div className="composer" hidden={!!intake}>
           <textarea
             disabled={busy}
             placeholder="Describe your creature…"

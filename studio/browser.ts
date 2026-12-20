@@ -32,8 +32,14 @@ async function run() {
         ? {
             questions: [
               {
-                question: "Should it fly?",
-                recommendation: "Yes, with wingbeats.",
+                question: "How should it fly?",
+                recommendation: "Fly with steady wingbeats",
+                alternatives: ["Glide between wingbeats", "Hover in place"],
+              },
+              {
+                question: "How should it react to players?",
+                recommendation: "Stay friendly",
+                alternatives: ["Defend itself if attacked"],
               },
             ],
           }
@@ -189,13 +195,36 @@ async function run() {
         await pause(480);
         const before = calls;
         await title("Send");
-        await page
-          .getByText(/Should it fly/)
-          .last()
-          .waitFor();
-        await page.locator("textarea").fill("Yes");
-        await title("Send");
+        const form = page.getByRole("form", {
+          name: "Creature design choices",
+        });
+        await form.waitFor();
+        const submit = form.getByRole("button", { name: "Submit answers" });
+        assert.ok(await submit.isDisabled());
+        assert.equal(await form.locator(":checked").count(), 0);
+        assert.ok(await page.locator("textarea").isHidden());
+        const glide = form.getByLabel("Glide between wingbeats");
+        await glide.check();
+        await click("Use suggestions for remaining");
+        assert.ok(await glide.isChecked());
+        assert.ok(await submit.isEnabled());
+        if (!before) await shot("intake");
+        if (before === 1) {
+          await form
+            .getByLabel("Custom answer", { exact: true })
+            .last()
+            .check();
+          assert.ok(await submit.isDisabled());
+          await form
+            .getByPlaceholder("Your answer")
+            .fill("Follow friendly players");
+        }
+        await submit.click();
         await page.getByRole("button", { name: "Confirm plan" }).waitFor();
+        assert.equal(
+          await page.locator("article .user").last().textContent(),
+          `Q1: Glide between wingbeats\nQ2: ${before === 1 ? "Follow friendly players" : "Stay friendly"}`,
+        );
         assert.equal(calls, before);
         await click("Confirm plan");
       };

@@ -488,3 +488,67 @@ header .packSelect {
   line-height: 1.7;
   overflow-wrap: anywhere;
 }
+
+.intake {
+  color: var(--text);
+  font-size: 13px;
+  line-height: 1.45;
+  scroll-margin-top: 4px;
+}
+.intake .chip {
+  margin: 10px 0 16px;
+  color: var(--accent);
+}
+.intake fieldset {
+  margin-bottom: 16px;
+  scroll-margin-bottom: 60px;
+}
+.intake legend {
+  font-weight: 650;
+  padding: 0;
+  max-width: 100%;
+}
+.intake label {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin: 6px 0 0;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  cursor: pointer;
+  color: var(--text);
+  font-size: 13px;
+}
+.intake label:hover {
+  background: var(--soft);
+}
+.intake label:has(:checked) {
+  background: var(--active);
+  border-color: var(--accent);
+}
+.intake input[type="radio"] {
+  margin: 0;
+  width: 15px;
+  height: 15px;
+  flex: none;
+  accent-color: var(--accent);
+}
+.intake input {
+  scroll-margin-block: 12px 62px;
+}
+.intake label strong {
+  display: block;
+  color: var(--accent);
+  font-size: 11px;
+}
+.intake-actions {
+  position: sticky;
+  bottom: 0;
+  padding: 8px 0;
+  background: var(--bg);
+  border-top: 1px solid var(--line);
+}
+.intake-actions button {
+  width: 100%;
+}
