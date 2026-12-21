@@ -1,11 +1,10 @@
+import { reaction } from "../src/engine";
 import {
-  eventHops,
-  hopArc,
-  loopTrigger,
-  reaction,
-  sampleTrack,
-} from "../src/engine";
-import {
+  previewActions,
+  previewClip,
+  previewLabel,
+  previewMovement,
+  previewTrigger,
   creatureModel,
   framePack,
   groundShadow,
@@ -15,7 +14,7 @@ import type { SharedPack } from "../src/packs";
 import { useEffect, useRef, useState } from "react";
 import * as T from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
-import { Creature, collision, dimensions, sampleHop } from "../src/model";
+import { Creature, collision, dimensions } from "../src/model";
 import {
   Box,
   Boxes,
@@ -41,6 +40,9 @@ export default function View({
     [mode, set] = useState("Idle"),
     [baby, age] = useState(false),
     [playing, play] = useState(true),
+    [packMode, setPackMode] = useState("Idle"),
+    [packPlaying, playPack] = useState(false),
+    packLoop = useRef<(playing: boolean) => void>(() => {}),
     [hitbox, showHitbox] = useState(false),
     [compare, showPlayer] = useState(false),
     [grid, toggle] = useState(true),
@@ -53,21 +55,7 @@ export default function View({
   const movement = c.engine?.movement;
   const motionKey = JSON.stringify([movement, c.engine?.behavior?.treeSeeking]);
   const motion = useRef(motionKey);
-  const altitude =
-    movement?.type === "fly" || movement?.type === "hover"
-      ? (movement.altitude ?? (movement.type === "fly" ? 3 : 1))
-      : 0;
-  const preview = altitude
-    ? "Fly"
-    : movement?.type === "climb" || c.engine?.behavior?.treeSeeking
-      ? "Climb"
-      : movement?.type === "swim" || movement?.type === "amphibious"
-        ? "Swim"
-        : "Walk";
-  const label = (trigger: string) =>
-    trigger === "run"
-      ? "Fast walk"
-      : trigger[0].toUpperCase() + trigger.slice(1);
+  const { altitude, preview } = previewMovement(c);
   useEffect(() => {
     const changed = c.animations?.find(
       (a) =>
@@ -76,7 +64,7 @@ export default function View({
     );
     const motionChanged = motionKey !== motion.current;
     if (motionChanged || changed) {
-      set(motionChanged ? preview : label(changed!.trigger));
+      set(motionChanged ? preview : previewLabel(changed!.trigger));
       play(true);
     }
     previous.current = c.animations;
@@ -85,44 +73,19 @@ export default function View({
   useEffect(() => {
     if (cue && c.animations?.some((a) => a.trigger === cue.trigger)) {
       restart.current = true;
-      set(label(cue.trigger));
+      set(previewLabel(cue.trigger));
       play(true);
     }
   }, [cue]);
-  const trigger = (action: string) =>
-    loopTrigger(
-      c.animations,
-      action === "Fast walk" ? "run" : action.toLowerCase(),
-    );
-  const previewClip = (action: string) => {
-    if (
-      c.engine?.movement?.type === "hop_only" &&
-      (action === "Walk" || action === "Fast walk")
-    )
-      return;
-    return c.animations?.find((a) => a.trigger === trigger(action));
-  };
-  const active = previewClip(mode);
-  const actions = [
-    ...new Set([
-      "Idle",
-      "Walk",
-      "Fast walk",
-      "Sit",
-      ...(c.animations ?? [])
-        .filter(
-          (a) =>
-            ["airborne", "fly", "swim", "climb"].includes(a.trigger) ||
-            reaction(a.trigger),
-        )
-        .map((a) => label(a.trigger)),
-      ...(c.parts.some((p) => p.motion === "wing") ? ["Fly"] : []),
-      preview,
-    ]),
-  ];
+  const active = previewClip(c, mode);
+  const creatures = pack?.creatures ?? [c];
+  const actions = previewActions(creatures);
+  const requested = pack ? packMode : mode;
+  const selected = actions.includes(requested) ? requested : "Idle";
+  const isPlaying = pack ? packPlaying : playing;
   useEffect(() => {
     state.current = {
-      mode: actions.includes(mode) ? mode : "Idle",
+      mode: selected,
       baby: baby && c.breed !== "none",
       playing,
       grid,
@@ -183,7 +146,11 @@ export default function View({
     if (lineup && camera instanceof T.OrthographicCamera) {
       scene.add(lineup.group);
       controls.zoomToCursor = true;
-      // All models stand at rest. Even a full pack only redraws on interaction.
+      let autoFrame = true;
+      const manual = () => {
+        autoFrame = false;
+      };
+      controls.addEventListener("start", manual);
       const draw = () => {
         floor.visible = state.current.grid;
         sun.intensity = state.current.bright ? 2 : 0.3;
@@ -192,14 +159,41 @@ export default function View({
       redraw.current = draw;
       controls.addEventListener("change", draw);
       reset.current = () => {
+        autoFrame = true;
         controls.target.copy(
           framePack(camera, lineup.bounds, el.clientWidth, el.clientHeight),
         );
         controls.update();
         draw();
       };
+      // One clock starts every creature together. Paused packs only draw on interaction.
+      let action = "",
+        elapsed = 0;
+      packLoop.current = (playing) => {
+        if (!playing) {
+          renderer.setAnimationLoop(null);
+          return;
+        }
+        let last = performance.now();
+        renderer.setAnimationLoop((now) => {
+          const { mode } = state.current;
+          if (mode !== action || restart.current) {
+            restart.current = false;
+            action = mode;
+            elapsed = 0;
+          } else elapsed += T.MathUtils.clamp(now - last, 0, 100) * 0.001;
+          last = now;
+          const { changed, finished } = lineup.animate(action, elapsed);
+          if (finished) setPackMode("Idle");
+          if (changed && autoFrame) reset.current();
+          else draw();
+        });
+      };
       return () => {
+        renderer.setAnimationLoop(null);
+        packLoop.current = () => {};
         redraw.current = () => {};
+        controls.removeEventListener("start", manual);
         controls.removeEventListener("change", draw);
         lineup.dispose();
         dispose();
@@ -207,11 +201,9 @@ export default function View({
     }
     controls.enableDamping = true;
     const model = creatureModel(c);
-    const { root, nodes, legs, drop } = model;
+    const { root, nodes, body, rest, hops } = model;
     const shadow = groundShadow();
     scene.add(root, shadow);
-    const arc = hopArc(movement);
-    const hops = eventHops(c, arc);
     const { width, height: bodyHeight } = collision(c);
     // Keep this outside the animated hierarchy: offsets and joint scale are visual only.
     const outline = new T.Box3Helper(
@@ -224,9 +216,7 @@ export default function View({
     const physical = new T.Group();
     physical.add(outline);
     scene.add(physical);
-    const body = nodes.get(c.parts[0].id)!;
-    const rest = body.position.clone(),
-      startPosition = rest.clone();
+    const startPosition = rest.clone();
     let startScale = 1;
     const box = new T.Box3().setFromObject(root);
     const bounds = box.clone();
@@ -315,14 +305,14 @@ export default function View({
       startY = 0,
       startLift = 0,
       phase = 0;
-    let t = 0,
+    let elapsed = 0,
       last = performance.now();
     renderer.setAnimationLoop((now) => {
       const { mode, baby, playing, bright, grid } = state.current;
       const dt = T.MathUtils.clamp(now - last, 0, 100) * 0.001;
       const fast = mode === "Fast walk";
       if (playing) {
-        t += dt * c.tempo;
+        elapsed += dt;
         phase += dt * c.tempo * 7 * (fast ? 1.45 : 1);
       }
       if (mode !== previousMode || restart.current) {
@@ -333,8 +323,8 @@ export default function View({
         startLift = physical.position.y;
         startPosition.copy(body.position);
         startScale = body.scale.x;
-        t = 0;
-        if (reaction(trigger(mode))) blend = 1;
+        elapsed = 0;
+        if (reaction(previewTrigger(c, mode))) blend = 1;
         for (const [id, node] of nodes) starts.set(id, node.quaternion.clone());
       }
       if (playing) blend = Math.min(1, blend + dt / 0.24);
@@ -342,115 +332,26 @@ export default function View({
       last = now;
       floor.visible = grid;
       sun.intensity = bright ? 2 : 0.3;
-      const fly = mode === "Fly",
-        sit = mode === "Sit",
-        scale = baby ? 0.55 : 1;
+      const scale = baby ? 0.55 : 1;
       root.scale.setScalar(scale);
       shadow.visible = !baby;
-      const moving = mode === "Walk" || fast;
-      const only = moving && c.engine?.movement?.type === "hop_only";
-      const walking = (moving && !only) || mode === "Climb" || mode === "Swim";
-      const elapsed = t / c.tempo;
-      const action = trigger(mode);
-      const jump = hops.get(action);
-      const lift =
-        block *
-        (moving && arc
-          ? arc.height(elapsed)
-          : fly
-            ? altitude
-            : mode === "Climb"
-              ? elapsed % 1
-              : (jump?.height(elapsed) ?? 0));
+      const pose = model.pose(mode, elapsed, phase);
+      if (!pose) {
+        set("Idle");
+        return;
+      }
       physical.visible = state.current.hitbox;
       physical.scale.setScalar(block * scale);
-      physical.position.y = T.MathUtils.lerp(startLift, lift, weight);
-      const cycle = only ? arc?.phase(elapsed) : undefined;
-      const pose = cycle?.trigger ?? (moving && lift > 0 ? "airborne" : action);
-      const timed = c.animations?.find(
-        (a) =>
-          a.trigger === pose &&
-          (!cycle || !reaction(a.trigger) || cycle.time * c.tempo < a.seconds),
+      physical.position.y = T.MathUtils.lerp(startLift, pose.lift, weight);
+      root.position.y = T.MathUtils.lerp(
+        startY,
+        pose.lift + scale * pose.height,
+        weight,
       );
-      let clip =
-        timed ??
-        c.animations?.find((a) => a.trigger === (only ? "idle" : action));
-      const clipTime = cycle && timed ? cycle.time * c.tempo : t;
-      if (!cycle && clip && reaction(clip.trigger) && t >= clip.seconds) {
-        if (!jump || elapsed >= jump.duration) set("Idle");
-        if (!jump) return;
-        // A short or fast pose must not cancel a delayed launch or cut off descent.
-        clip =
-          (lift > 0
-            ? c.animations?.find((a) => a.trigger === "airborne")
-            : undefined) ?? c.animations?.find((a) => a.trigger === "idle");
-      }
-      const procedural =
-        !clip ||
-        (clip.overlay &&
-          !clip.hopHeight &&
-          !clip.tracks.some((track) => track.offsets));
-      const stride = Math.sin(phase);
-      const height =
-        clip && !procedural
-          ? sampleHop(clip, clipTime / clip.seconds)
-          : fly
-            ? altitude
-              ? Math.sin(t * 2) * 0.08
-              : 6 + Math.sin(t * 4)
-            : sit
-              ? -drop
-              : walking
-                ? (fast ? 0.48 : 0.28) * stride * stride
-                : Math.sin(t * 2) * 0.08;
-      root.position.y = T.MathUtils.lerp(startY, lift + scale * height, weight);
-      const swing = T.MathUtils.degToRad(
-        stride * Math.min(85, c.swing * (fast ? 1.3 : 1)),
-      );
-      for (const p of c.parts) {
-        const m = nodes.get(p.id)!;
-        m.rotation.set(0, 0, 0);
-        const track = clip?.tracks.find((x) => x.part === p.id);
-        if (m === body) {
-          body.position.copy(rest);
-          body.scale.setScalar(1);
-        }
-        if (clip && track) {
-          const pose = sampleTrack(track, clipTime / clip.seconds);
-          const [x, y, z] = pose.rotation.map(T.MathUtils.degToRad);
-          m.rotation.set(x, y, z, "ZYX");
-          if (pose.offset) {
-            m.position.x += pose.offset[0];
-            m.position.y += pose.offset[1];
-            m.position.z += pose.offset[2];
-          }
-          m.scale.setScalar(pose.scale);
-        } else if (!clip || clip.overlay)
-          switch (p.motion) {
-            case "head":
-              m.rotation.y = Math.sin(t * 1.6) * 0.12;
-              break;
-            case "tail":
-              m.rotation.y = mode === "Swim" ? swing : Math.sin(t * 3) * 0.25;
-              break;
-            case "wing":
-              m.rotation.z =
-                Math.sign(p.at[0]) *
-                (fly ? swing : 0.15 + 0.06 * Math.sin(t * 2));
-              break;
-            case "leg":
-              const leg = legs.get(p.id);
-              if (leg)
-                m.rotation.x = sit
-                  ? T.MathUtils.degToRad(leg.tuck)
-                  : walking
-                    ? swing * leg.stride
-                    : 0;
-          }
-        // Blend local rotations only; interpolating world centers tears joints apart.
-        if (weight < 1) m.quaternion.slerp(starts.get(p.id)!, 1 - weight);
-      }
       if (weight < 1) {
+        // Blend local rotations only; interpolating world centers tears joints apart.
+        for (const [id, node] of nodes)
+          node.quaternion.slerp(starts.get(id)!, 1 - weight);
         body.position.lerp(startPosition, 1 - weight);
         body.scale.setScalar(
           T.MathUtils.lerp(startScale, body.scale.x, weight),
@@ -470,6 +371,13 @@ export default function View({
       dispose();
     };
   }, [c, compare, pack]);
+  useEffect(() => {
+    if (pack) packLoop.current(packPlaying);
+    else {
+      setPackMode("Idle");
+      playPack(false);
+    }
+  }, [pack, packPlaying]);
   const dims = dimensions(
     c,
     (c.scale ?? 1) * (baby && c.breed !== "none" ? 0.55 : 1),
@@ -572,32 +480,43 @@ export default function View({
           <Grid2x2 />
         </button>
       </div>
-      {!pack && (
-        <div className="play panel">
-          <button title="Playback" onClick={() => play(!playing)}>
-            {playing ? <Pause /> : <Play />}
+      <div
+        className="play panel"
+        role="group"
+        aria-label={pack ? "Shared animations" : "Animations"}
+      >
+        <button
+          title="Playback"
+          aria-label={isPlaying ? "Pause" : "Play"}
+          onClick={() => (pack ? playPack(!packPlaying) : play(!playing))}
+        >
+          {isPlaying ? <Pause /> : <Play />}
+        </button>
+        {actions.map((a) => (
+          <button
+            key={a}
+            aria-pressed={selected === a}
+            onClick={() => {
+              if (!pack) return set(a);
+              restart.current = true;
+              setPackMode(a);
+              playPack(true);
+            }}
+          >
+            {a.replaceAll("_", " ")}
+            {creatures.every((x) => previewClip(x, a)) && (
+              <span aria-hidden="true" style={{ color: "var(--accent)" }}>
+                ◆
+              </span>
+            )}
           </button>
-          {actions.map((a) => (
-            <button
-              key={a}
-              aria-pressed={(actions.includes(mode) ? mode : "Idle") === a}
-              onClick={() => set(a)}
-            >
-              {a.replaceAll("_", " ")}
-              {previewClip(a) && (
-                <span aria-hidden="true" style={{ color: "var(--accent)" }}>
-                  ◆
-                </span>
-              )}
-            </button>
-          ))}
-          {c.breed !== "none" && (
-            <button className="age" onClick={() => age(!baby)}>
-              {baby ? "Baby" : "Adult"} ↕
-            </button>
-          )}
-        </div>
-      )}
+        ))}
+        {!pack && c.breed !== "none" && (
+          <button className="age" onClick={() => age(!baby)}>
+            {baby ? "Baby" : "Adult"} ↕
+          </button>
+        )}
+      </div>
       <small className="hint">
         Drag to orbit　 ·　 Right-drag to pan　 ·　 Scroll to zoom
       </small>

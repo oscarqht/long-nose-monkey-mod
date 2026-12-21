@@ -24,7 +24,7 @@ import {
 } from "./src/engine";
 import { rig, joint } from "./src/rig";
 import { Box3, Euler, Group, OrthographicCamera, Vector3 } from "three";
-import { framePack, packLineup } from "./src/preview";
+import { framePack, packLineup, previewActions } from "./src/preview";
 import { generationState, pendingGeneration } from "./src/packs";
 import { GET, POST } from "./app/api/packs/route";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
@@ -466,6 +466,124 @@ test("pack preview grounds real meshes in order without normalizing scale", () =
   assert.ok(Math.abs(bounds.min.x + bounds.max.x) < 1e-6);
   dispose();
   assert.deepEqual(list, before);
+});
+
+test("pack actions intersect Single presets, movement and authored triggers", () => {
+  const wing = sample(),
+    fox = sample(1);
+  const base = ["Idle", "Walk", "Fast walk", "Sit"];
+  assert.deepEqual(previewActions([]), []);
+  assert.deepEqual(previewActions([wing]), [...base, "Fly"]);
+  assert.deepEqual(previewActions([wing, fox]), base);
+  const clip = { name: "Pounce", seconds: 1, hopHeight: 8, tracks: [] };
+  wing.animations = [
+    { ...clip, trigger: "attack" },
+    { ...clip, trigger: "custom_wave" },
+    { ...clip, trigger: "hurt" },
+  ];
+  fox.engine = { movement: { type: "hover" } };
+  fox.animations = [
+    { ...clip, name: "Bite", trigger: "attack" },
+    { ...clip, name: "Hello", trigger: "custom_wave" },
+    { ...clip, trigger: "custom_cheer" },
+  ];
+  assert.deepEqual(previewActions([wing, fox]), [
+    ...base,
+    "Attack",
+    "Custom_wave",
+    "Fly",
+  ]);
+  assert.deepEqual(previewActions([wing, fox, blankCreature()]), base);
+});
+
+test("pack reactions start together, keep individual tempo and wait for the last clip", () => {
+  const a = blankCreature(),
+    b = blankCreature();
+  a.scale = 0.5;
+  a.tempo = 2;
+  b.scale = 2;
+  a.animations = [
+    { trigger: "attack", name: "Bounce", seconds: 1, hopHeight: 8, tracks: [] },
+  ];
+  b.animations = [
+    {
+      trigger: "attack",
+      name: "Lunge",
+      seconds: 1,
+      tracks: [
+        {
+          part: "body",
+          frames: [
+            [0, 0, 0],
+            [0, 0, 0],
+          ],
+          offsets: [
+            [0, 0, 0],
+            [-48, 0, 0],
+          ],
+          scales: [1, 2],
+        },
+      ],
+    },
+  ];
+  const before = structuredClone([a, b]);
+  const { group, animate, bounds, dispose } = packLineup([a, b]);
+  const roots = group.children.filter((o) => o instanceof Group);
+  const boxes = () => roots.map((root) => new Box3().setFromObject(root));
+  assert.ok(!animate("Attack", 0.25).finished);
+  assert.equal(boxes()[0].min.y, 4);
+  assert.equal(boxes()[1].getSize(new Vector3()).x, 48);
+  const framed = bounds.clone();
+  for (const t of [0.5, 0.75]) {
+    assert.ok(!animate("Attack", t).finished);
+    const [first, second] = boxes();
+    assert.ok(Math.abs(first.min.y) < 0.1);
+    assert.ok(first.max.x < second.min.x);
+    assert.ok(framed.containsBox(first) && framed.containsBox(second));
+  }
+  assert.ok(animate("Attack", 1).finished);
+  assert.equal(boxes()[1].getSize(new Vector3()).x, 32);
+  dispose();
+  assert.deepEqual([a, b], before);
+});
+
+test("a full pack keeps a steady frame while every creature walks", () => {
+  const list = Array.from({ length: 16 }, (_, i) => ({
+    ...sample(i % 3),
+    scale: 0.25 + i * 0.18,
+    tempo: 0.5 + i / 10,
+  }));
+  const { group, animate, bounds, dispose } = packLineup(list);
+  const roots = group.children.filter((o) => o instanceof Group);
+  animate("Walk", 0);
+  const frame = bounds.clone();
+  for (let i = 1; i <= 30; i++) {
+    animate("Walk", i / 15);
+    assert.ok(bounds.equals(frame));
+    let edge = -Infinity;
+    for (const root of roots) {
+      const box = new Box3().setFromObject(root, true);
+      assert.ok(frame.containsBox(box) && box.min.x > edge);
+      edge = box.max.x;
+    }
+  }
+  dispose();
+});
+
+test("physical flight keeps block altitude independent of pack scale", () => {
+  const list = [0.25, 2].map((scale) => ({
+    ...blankCreature(),
+    scale,
+    engine: { movement: { type: "fly" as const, altitude: 3 } },
+  }));
+  const { group, animate, bounds, dispose } = packLineup(list);
+  animate("Fly", 0);
+  for (const root of group.children.filter((o) => o instanceof Group)) {
+    const box = new Box3().setFromObject(root);
+    assert.equal(box.min.y, 48);
+    assert.ok(bounds.containsBox(box));
+  }
+  dispose();
 });
 
 test("pack camera refits a single model and a full lineup after zoom and resize", () => {
