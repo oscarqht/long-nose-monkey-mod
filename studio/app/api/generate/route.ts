@@ -3,7 +3,7 @@ import { z } from "zod";
 import { access } from "../../../src/pack-store";
 import { sharedPack, type Snapshot } from "../../../src/packs";
 import { hasConfirmation } from "../../../src/grilling";
-import { parseReply, sample } from "../../../src/model";
+import { parseReply, blankCreature } from "../../../src/model";
 import { providerTimeout, readPlan } from "../../../src/plan-stream";
 import { lookup } from "node:dns/promises";
 import http from "node:http";
@@ -37,7 +37,7 @@ async function prepareSave(input: unknown) {
     let generated;
     try {
       generated = {
-        ...parseReply(content, selected ?? sample(1)).creature,
+        ...parseReply(content, selected ?? blankCreature()).creature,
         id: creatureId,
       };
     } catch {

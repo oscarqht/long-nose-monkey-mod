@@ -245,12 +245,13 @@ public final class StudioMob extends WildlifeAnimal {
     @Override protected void registerGoals() {
         if (spec().engine().floats()) goalSelector.addGoal(0, new FloatGoal(this));
         goalSelector.addGoal(1, new SitWhenOrderedToGoal(this));
-        goalSelector.addGoal(2, new BreedGoal(this, 1));
+        if (!spec().breed().equals("none")) goalSelector.addGoal(2, new BreedGoal(this, 1));
         if (spec().engine().directed()) return;
         goalSelector.addGoal(3, new MeleeAttackGoal(this, 1.2, true));
         if (spec().engine().follows()) goalSelector.addGoal(4, new FollowOwnerGoal(this, 1.1, 8, 2));
         if (spec().engine().wanders()) goalSelector.addGoal(5, new WaterAvoidingRandomStrollGoal(this, .9));
-        goalSelector.addGoal(6, new LookAtPlayerGoal(this, Player.class, 8));
+        if (spec().engine().wanders() || spec().engine().follows())
+            goalSelector.addGoal(6, new LookAtPlayerGoal(this, Player.class, 8));
         if (!spec().temperament().equals("Passive")) targetSelector.addGoal(1, new HurtByTargetGoal(this));
         if (spec().temperament().equals("Hostile")) targetSelector.addGoal(2, new NearestAttackableTargetGoal<Player>(this, Player.class, true) {
             @Override public boolean canUse() { return !isTame() && super.canUse(); }

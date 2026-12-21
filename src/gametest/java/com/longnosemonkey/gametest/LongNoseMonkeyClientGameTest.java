@@ -84,6 +84,34 @@ public class LongNoseMonkeyClientGameTest implements FabricClientGameTest {
 
 	@Override
 	public void runTest(final ClientGameTestContext context) {
+		var crowd = System.getenv("STUDIO_CROWD_TEST");
+		if (crowd != null) {
+			int count = Integer.parseInt(crowd);
+			try (TestSingleplayerContext world = context.worldBuilder().create()) {
+				var server = world.getServer();
+				var type = StudioMob.TYPES.keySet().iterator().next();
+				server.runCommand("gamemode survival @a");
+				server.runCommand("effect give @a resistance 60 4 true");
+				context.getInput().lookAt(0, 10);
+				context.waitTicks(60);
+				server.runOnServer(s -> {
+					var pos = player(s).position();
+					for (int i = 0; i < count; i++) {
+						var mob = type.create(s.overworld(), EntitySpawnReason.COMMAND);
+						mob.setPos(pos.x + (i % 6 - 2.5) * 1.4, pos.y, pos.z + 8 + (i / 6 % 4) * 1.5);
+						s.overworld().addFreshEntity(mob);
+					}
+				});
+				context.waitTicks(40);
+				for (int i = 0; i < 6; i++) {
+					context.waitTicks(20);
+					System.out.println("STUDIO CROWD " + StudioMob.TYPES.get(type).name() + " fps=" + context.computeOnClient(mc -> mc.getFps())
+						+ " mspt=" + server.computeOnServer(s -> s.getAverageTickTimeNanos() / 1e6)
+						+ " mobs=" + server.computeOnServer(s -> s.overworld().getEntitiesOfClass(StudioMob.class, player(s).getBoundingBox().inflate(24)).size()));
+				}
+			}
+			return;
+		}
 		context.getInput().resizeWindow(1280, 720);
 		context.runOnClient(mc -> mc.options.fov().set(45));
 

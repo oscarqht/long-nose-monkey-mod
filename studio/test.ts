@@ -41,6 +41,7 @@ import {
   animationPrompt,
   dimensions,
   collision,
+  blankCreature,
   sample,
   pack,
   generateReply,
@@ -1872,7 +1873,41 @@ test("tree and family behavior round-trips through generation, editor and Java e
     assert.throws(() => pack.parse({ version: 1, creatures: [invalid] }));
 });
 
-test("grilling requires a round, behavior and separate confirmation", () => {
+test("new creatures have no sample mechanics or animated parts", () => {
+  const c = blankCreature();
+  assert.deepEqual(
+    [c.tame, c.breed, c.drop, c.habitat, c.temperament],
+    ["none", "none", "none", "manual", "Passive"],
+  );
+  assert.deepEqual(c.engine, {
+    behavior: { wander: false, followOwner: false },
+  });
+  assert.deepEqual(
+    c.parts.map((p) => p.motion),
+    ["fixed"],
+  );
+  const edit = (behavior: object) =>
+    parseReply(JSON.stringify({ message: "ok", engine: { behavior } }), c)
+      .creature;
+  assert.deepEqual(edit({}).engine, c.engine);
+  assert.deepEqual(edit({ wander: true }).engine?.behavior, {
+    wander: true,
+    followOwner: false,
+  });
+  const files = unzipSync(bundle("Bedrock", [c]));
+  const bp = unzipSync(files["Woodland-BP.mcpack"]);
+  const components = json(bp[`entities/${c.id}.json`])["minecraft:entity"]
+    .components;
+  for (const goal of [
+    "look_at_player",
+    "follow_owner",
+    "random_stroll",
+    "tempt",
+  ])
+    assert.equal(components[`minecraft:behavior.${goal}`], undefined);
+});
+
+test("grilling allows a direct proposal but requires separate confirmation", () => {
   const plan = JSON.stringify({
     plan: "Add wings",
     behavior: "Glides when falling",
@@ -1883,7 +1918,15 @@ test("grilling requires a round, behavior and separate confirmation", () => {
       { question: "Should it glide?", recommendation: "Yes, when falling." },
     ],
   });
-  assert.throws(() => readInterview(plan, false));
+  assert.equal(readInterview(plan, false).kind, "plan");
+  assert.throws(() =>
+    readInterview(
+      JSON.stringify({
+        questions: Array(4).fill(JSON.parse(round).questions[0]),
+      }),
+      false,
+    ),
+  );
   for (const interviewed of [false, true]) {
     assert.match(
       readInterview(round, interviewed).text,
@@ -1958,7 +2001,7 @@ test("interview repairs invalid plans once without relaxing validation", async (
   await assert.rejects(
     generateInterview(false, async () => {
       attempts++;
-      return JSON.stringify(proposal);
+      return JSON.stringify({ questions: [] });
     }),
     /questions/,
   );

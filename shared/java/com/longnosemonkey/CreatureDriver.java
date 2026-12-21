@@ -13,6 +13,7 @@ public abstract class CreatureDriver<T> implements CreatureCombat.World<T> {
     protected final CreatureEngine.Controller controller;
     private final CreatureBrain<T> brain;
     private final CreatureCombat<T> combat;
+    private final boolean playersOnly, checkItem, checkApproach;
     private final Map<T,Double> lastDistance = new HashMap<>();
     private List<CreatureBrain.Contact<T>> contacts = List.of();
     private Vector3d home;
@@ -24,6 +25,18 @@ public abstract class CreatureDriver<T> implements CreatureCombat.World<T> {
         this.self = self;
         this.spec = spec;
         this.controller = controller;
+        // Avoid scanning the entire herd for player-only rules. Generic threat
+        // decisions (including low courage) still need monsters, as do area hits.
+        var engine = spec.engine();
+        playersOnly = engine.personality().getOrDefault("sociability", 0.) == 0
+            && engine.personality().getOrDefault("courage", 1.) == 1
+            && engine.rules().stream().allMatch(r -> switch (r.when()) {
+                case "player_near", "player_holds", "approaching", "attacked", "owner_attacked" -> true;
+                case "always", "tamed", "health_below" -> !Set.of("flee", "attack", "approach").contains(r.action());
+                default -> false;
+            });
+        checkItem = engine.rules().stream().anyMatch(r -> r.item() != null);
+        checkApproach = engine.rules().stream().anyMatch(r -> r.when().equals("approaching"));
         brain = new CreatureBrain<>(spec);
         combat = new CreatureCombat<>(spec, controller);
     }
@@ -33,6 +46,7 @@ public abstract class CreatureDriver<T> implements CreatureCombat.World<T> {
     protected abstract boolean visible(T entity);
     protected abstract String kind(T entity);
     protected abstract String heldItem(T entity);
+    protected Collection<? extends T> players(Vector3d center, double radius) { return nearby(center, radius); }
     protected abstract Collection<T> nearby(Vector3d center, double radius);
     protected abstract void go(Vector3d destination, double speed);
     protected abstract void stop();
@@ -78,20 +92,20 @@ public abstract class CreatureDriver<T> implements CreatureCombat.World<T> {
         if (owner != null && !valid(owner)) owner = null;
         if (!resting && tick >= scanAt) {
             contacts = new ArrayList<>();
-            var current = new HashMap<T,Double>();
-            for (T t : nearby(here, 32)) {
+            var current = checkApproach ? new HashMap<T,Double>() : null;
+            for (T t : playersOnly ? players(here, 32) : nearby(here, 32)) {
                 if (t == self || !valid(t)) continue;
                 String type = kind(t);
                 if (type.equals("other") || type.equals("player") && (t == owner || !enemy(t))) continue;
                 var at = position(t);
                 double distance = at.distance(here);
                 if (distance > 32) continue;
-                current.put(t, distance);
-                contacts.add(new CreatureBrain.Contact<>(t, type, distance, heldItem(t),
-                    lastDistance.getOrDefault(t, distance) - distance > .85, at.distance(home)));
+                if (checkApproach && type.equals("player")) current.put(t, distance);
+                contacts.add(new CreatureBrain.Contact<>(t, type, distance, checkItem ? heldItem(t) : "",
+                    checkApproach && lastDistance.getOrDefault(t, distance) - distance > .85, at.distance(home)));
             }
             lastDistance.clear();
-            lastDistance.putAll(current);
+            if (checkApproach) lastDistance.putAll(current);
             scanAt = tick + 5;
         }
         var next = resting ? new CreatureBrain.Decision<T>("idle", null) : brain.decide(tick, hp, tamed, owner,

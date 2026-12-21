@@ -31,7 +31,7 @@ final class StudioService implements Listener {
     interface Publisher { void push(UUID uuid, int id, State state); }
     private Publisher publisher;
     private final Map<UUID, State> states = new ConcurrentHashMap<>();
-    private record Rig(Wolf wolf, Map<String, ItemDisplay> displays, Interaction hit, CreatureRig joints, StudioController controller) { }
+    private record Rig(Wolf wolf, Map<String, ItemDisplay> displays, Map<String, org.joml.Matrix4f> lastPose, Interaction hit, CreatureRig joints, StudioController controller) { }
 
     StudioService(JavaPlugin plugin) {
         this.plugin = plugin;
@@ -107,7 +107,7 @@ final class StudioService implements Listener {
             h.setPersistent(false);
             h.setResponsive(true);
         });
-        var rig = new Rig(w, displays, hit, new CreatureRig(s), new StudioController(s, w, key));
+        var rig = new Rig(w, displays, new HashMap<>(), hit, new CreatureRig(s), new StudioController(s, w, key));
         rigs.put(w.getUniqueId(), rig);
         targets.put(hit.getUniqueId(), w);
         Bukkit.getOnlinePlayers().forEach(p -> show(p, rig));
@@ -139,7 +139,8 @@ final class StudioService implements Listener {
             loc.setPitch(0);
             var old = r.hit.getLocation();
             double dx = old.getX()-loc.getX(), dz = old.getZ()-loc.getZ();
-            r.hit.teleport(loc);
+            boolean moved = !old.equals(loc);
+            if (moved) r.hit.teleport(loc);
             float age = w.isAdult() ? 1 : .55f;
             float scale = age * s.modelScale();
             if (r.hit.getInteractionHeight() != s.worldHeight()*age || r.hit.getInteractionWidth() != s.worldWidth()*age) {
@@ -153,9 +154,12 @@ final class StudioService implements Listener {
             var poses = StudioPose.transforms(s, r.joints, w.getTicksLived(), scale, w.isSitting(), speed, playback);
             for (var entry : r.displays.entrySet()) {
                 ItemDisplay display = entry.getValue();
-                display.teleport(loc);
+                if (moved) display.teleport(loc);
                 var matrix = poses.get(entry.getKey());
-                display.setTransformationMatrix(matrix);
+                // The pose builder returns fresh matrices; avoid decomposing and
+                // sending identical transforms while a joint holds its pose.
+                if (!matrix.equals(r.lastPose.put(entry.getKey(), matrix)))
+                    display.setTransformationMatrix(matrix);
             }
 
         }
