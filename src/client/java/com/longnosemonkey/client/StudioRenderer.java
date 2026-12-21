@@ -73,12 +73,25 @@ final class StudioRenderer extends AgeableMobRenderer<StudioMob, StudioRenderer.
         final Spec spec;
         final Map<String, ModelPart> nodes = new HashMap<>();
         final CreatureRig rig;
+        private record Binding(Part part, ModelPart node, Track track) {}
+        private final Map<Clip, Binding[]> bindings = new IdentityHashMap<>();
         Model(Spec s, boolean baby) { this(s, baby, new CreatureRig(s)); }
         private Model(Spec s, boolean baby, CreatureRig rig) {
             super(bake(s, baby, rig));
             this.rig = rig;
             spec = s;
             for (Part p : s.parts()) nodes.put(p.id(), nodes.getOrDefault(p.parent(), root()).getChild(p.id()));
+            bindings.put(null, bind(null));
+            for (var clip : s.animations()) bindings.put(clip, bind(clip));
+        }
+        private Binding[] bind(Clip clip) {
+            var active = new ArrayList<Binding>();
+            for (Part p : spec.parts()) {
+                var track = clip == null ? null : clip.track(p.id());
+                if (track != null || ((clip == null || clip.overlay()) && !p.motion().equals("fixed")))
+                    active.add(new Binding(p, nodes.get(p.id()), track));
+            }
+            return active.toArray(Binding[]::new);
         }
         @Override public void setupAnim(State state) {
             super.setupAnim(state);
@@ -90,9 +103,10 @@ final class StudioRenderer extends AgeableMobRenderer<StudioMob, StudioRenderer.
             if (clip == null || clip.usesGaitHeight(spec)) body.y -= gait.height();
             else body.y -= clip.lift(phase);
             float wave = (float) Math.toRadians(spec.swing() * Math.sin(t*.35));
-            for (Part p : spec.parts()) {
-                var node = nodes.get(p.id());
-                var track = clip == null ? null : clip.track(p.id());
+            for (var binding : bindings.get(clip)) {
+                var p = binding.part();
+                var node = binding.node();
+                var track = binding.track();
                 if (track != null) {
                     node.xRot = track.radians(phase, 0);
                     node.yRot = track.radians(phase, 1);
@@ -108,7 +122,6 @@ final class StudioRenderer extends AgeableMobRenderer<StudioMob, StudioRenderer.
                     }
                     continue;
                 }
-                if (clip != null && !clip.overlay()) continue;
                 switch (p.motion()) {
                     case "head" -> node.yRot = (float)Math.toRadians(state.yRot);
                     case "leg" -> node.xRot = rig.legAngle(p, gait);

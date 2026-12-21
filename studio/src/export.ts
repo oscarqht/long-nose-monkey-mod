@@ -454,10 +454,17 @@ function bedrock(
     "minecraft:collision_box": collision(c),
     "minecraft:movement": { value: c.speed },
     ...base,
-    "minecraft:behavior.look_at_player": {
-      priority: 7,
-      ...(traits?.curiosity ? { look_distance: 12 * traits.curiosity } : {}),
-    },
+    "minecraft:behavior.look_at_player":
+      engine?.behavior?.wander === false &&
+      engine.behavior.followOwner === false &&
+      !traits?.curiosity
+        ? undefined
+        : {
+            priority: 7,
+            ...(traits?.curiosity
+              ? { look_distance: 12 * traits.curiosity }
+              : {}),
+          },
     ...(lure
       ? {
           "minecraft:behavior.tempt": {

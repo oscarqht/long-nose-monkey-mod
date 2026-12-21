@@ -239,6 +239,37 @@ export const pack = z
   .refine(
     (p) => new Set(p.creatures.map((c) => c.id)).size === p.creatures.length,
   );
+// The model schema needs one root even before the user designs a shape.
+export function blankCreature(): Creature {
+  return creature.parse({
+    id: "new_creature",
+    name: "New Creature",
+    colors: ["#cccccc", "#aaaaaa", "#888888", "#666666", "#333333", "#ffffff"],
+    parts: [
+      {
+        id: "body",
+        parent: null,
+        at: [0, 8, 0],
+        size: [16, 16, 16],
+        color: 0,
+        motion: "fixed",
+      },
+    ],
+    health: 20,
+    speed: 0.25,
+    width: 1,
+    height: 1,
+    tempo: 1,
+    swing: 0,
+    tame: "none",
+    breed: "none",
+    drop: "none",
+    habitat: "manual",
+    temperament: "Passive",
+    engine: { behavior: { wander: false, followOwner: false } },
+  });
+}
+
 export function sample(index = 0): Creature {
   const parts: Part[] = [];
   function box(
@@ -340,6 +371,27 @@ export async function generateReply(
   }
 }
 
+// Older Java loaders enable both goals when omitted. An unrelated engine
+// edit must not opt a stationary creature back into following or wandering.
+function preserveDisabledGoals(
+  current: Creature | string,
+  next: Creature["engine"],
+) {
+  const previous = typeof current === "string" ? undefined : current.engine;
+  if (!next) return previous;
+  const behavior = previous?.behavior;
+  if (behavior?.wander !== false && behavior?.followOwner !== false)
+    return next;
+  return {
+    ...next,
+    behavior: {
+      ...(behavior.wander === false && { wander: false }),
+      ...(behavior.followOwner === false && { followOwner: false }),
+      ...next.behavior,
+    },
+  };
+}
+
 export function parseReply(text: string, current: Creature | string) {
   const input = JSON.parse(text.trim().replace(/^```(?:json)?\s*|```$/g, ""));
   const message = z.string().min(1).max(600);
@@ -383,7 +435,13 @@ export function parseReply(text: string, current: Creature | string) {
       .parse(input);
     return {
       message: reply,
-      creature: creature.parse({ ...current, ...patch }),
+      creature: creature.parse({
+        ...current,
+        ...patch,
+        ...(patch.engine && {
+          engine: preserveDisabledGoals(current, patch.engine),
+        }),
+      }),
     };
   }
   const result = z.strictObject({ message, creature }).parse(input);
@@ -393,6 +451,9 @@ export function parseReply(text: string, current: Creature | string) {
     creature: creature.parse({
       ...previous,
       ...result.creature,
+      ...(result.creature.engine && {
+        engine: preserveDisabledGoals(current, result.creature.engine),
+      }),
       id: previous.id,
     }),
   };

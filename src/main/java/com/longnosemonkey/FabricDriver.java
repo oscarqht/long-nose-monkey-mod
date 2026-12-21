@@ -44,6 +44,7 @@ final class FabricDriver extends CreatureDriver<LivingEntity> {
         return e instanceof Player ? "player" : e instanceof Enemy ? "monster" : e.getType() == mob.getType() ? "friend" : "other";
     }
     protected String heldItem(LivingEntity e) { return e instanceof Player ? BuiltInRegistries.ITEM.getKey(e.getMainHandItem().getItem()).getPath() : ""; }
+    @Override protected Collection<? extends LivingEntity> players(Vector3d center, double radius) { return level().players(); }
     protected Collection<LivingEntity> nearby(Vector3d center, double radius) {
         return level().getEntitiesOfClass(LivingEntity.class, new AABB(vec(center),vec(center)).inflate(radius));
     }
