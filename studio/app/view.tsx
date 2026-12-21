@@ -5,20 +5,20 @@ import {
   reaction,
   sampleTrack,
 } from "../src/engine";
-import { rig } from "../src/rig";
+import {
+  creatureModel,
+  framePack,
+  groundShadow,
+  packLineup,
+} from "../src/preview";
+import type { SharedPack } from "../src/packs";
 import { useEffect, useRef, useState } from "react";
 import * as T from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
-import {
-  Creature,
-  collision,
-  dimensions,
-  pixels,
-  sampleHop,
-  surfaceOffsets,
-} from "../src/model";
+import { Creature, collision, dimensions, sampleHop } from "../src/model";
 import {
   Box,
+  Boxes,
   PersonStanding,
   Grid2x2,
   Sun,
@@ -29,7 +29,11 @@ import {
 export default function View({
   c,
   cue,
+  pack,
+  onPackChange,
 }: {
+  pack?: SharedPack;
+  onPackChange?: (active: boolean) => void;
   c: Creature;
   cue?: { trigger: string };
 }) {
@@ -42,6 +46,7 @@ export default function View({
     [grid, toggle] = useState(true),
     [bright, light] = useState(true),
     reset = useRef(() => {}),
+    redraw = useRef(() => {}),
     state = useRef({ mode, baby, playing, grid, bright, hitbox });
   const restart = useRef(false);
   const previous = useRef(c.animations);
@@ -126,76 +131,85 @@ export default function View({
     };
   });
   useEffect(() => {
+    redraw.current();
+  }, [bright, grid]);
+  useEffect(() => {
     const el = ref.current!,
       scene = new T.Scene(),
-      camera = new T.PerspectiveCamera(34, 1, 0.1, 800),
+      lineup = pack && packLineup(pack.creatures),
+      camera = lineup
+        ? new T.OrthographicCamera()
+        : new T.PerspectiveCamera(34, 1, 0.1, 800),
       renderer = new T.WebGLRenderer({ alpha: true, antialias: true }),
       controls = new OrbitControls(camera, renderer.domElement);
     el.append(renderer.domElement);
     renderer.setPixelRatio(Math.min(2, devicePixelRatio));
-    controls.enableDamping = true;
     const size = new ResizeObserver(() => {
+      if (!el.clientWidth || !el.clientHeight) return;
       renderer.setSize(el.clientWidth, el.clientHeight);
-      camera.aspect = el.clientWidth / el.clientHeight;
-      camera.updateProjectionMatrix();
+      if (camera instanceof T.PerspectiveCamera) {
+        camera.aspect = el.clientWidth / el.clientHeight;
+        camera.updateProjectionMatrix();
+      }
       reset.current();
     });
     size.observe(el);
-    // Keep the camera in model units; one world block is 16 / scale units.
-    const block = 16 / (c.scale ?? 1);
-    const divisions = Math.max(40, Math.min(1024, 2 * Math.ceil(120 / block)));
+    // Single works in unscaled model pixels; Pack applies scale to each root.
+    const block = lineup ? 16 : 16 / (c.scale ?? 1);
+    const extent = lineup
+      ? lineup.bounds.getSize(new T.Vector3()).length() * 2
+      : 120;
+    const divisions = Math.max(
+      40,
+      Math.min(lineup ? 256 : 1024, 2 * Math.ceil(extent / block)),
+    );
+    // Thin the pack grid in whole blocks for very large lineups.
+    const step = lineup
+      ? Math.ceil((extent * 2) / (block * divisions)) * block
+      : block;
     const sun = new T.DirectionalLight(0xfff4da, 2),
-      floor = new T.GridHelper(
-        block * divisions,
-        divisions,
-        0x7c948e,
-        0x879c99,
-      ),
-      root = new T.Group();
+      floor = new T.GridHelper(step * divisions, divisions, 0x7c948e, 0x879c99);
     floor.material.transparent = true;
     floor.material.opacity = 0.23;
     sun.position.set(30, 50, 25);
-    scene.add(
-      sun,
-      new T.HemisphereLight(0xffffff, 0xe4cdec, 1.65),
-      floor,
-      root,
-    );
-    const shadow = new T.Mesh(
-      new T.CircleGeometry(13, 48),
-      new T.MeshBasicMaterial({
-        color: 0x203338,
-        transparent: true,
-        opacity: 0.14,
-      }),
-    );
-    shadow.rotation.x = -Math.PI / 2;
-    shadow.position.y = 0.05;
-    shadow.scale.x = 0.8;
-    scene.add(shadow);
-    const map = new T.DataTexture(pixels(c), 256, 512);
-    map.colorSpace = T.SRGBColorSpace;
-    map.needsUpdate = true;
-    const { pivots, legs, drop } = rig(c.parts);
-    const mat = new T.MeshLambertMaterial({ map }),
-      nodes = new Map<string, T.Mesh>();
-    for (const [p, offset] of surfaceOffsets(c.parts)) {
-      const g = new T.BoxGeometry(...p.size.map((d) => d + 2 * offset)),
-        uv = g.attributes.uv;
-      for (let i = 0; i < uv.count; i++)
-        uv.setXY(
-          i,
-          (uv.getX(i) * p.size[0]) / 256,
-          (p.color * 64 + uv.getY(i) * p.size[1]) / 512,
+    scene.add(sun, new T.HemisphereLight(0xffffff, 0xe4cdec, 1.65), floor);
+    const dispose = () => {
+      size.disconnect();
+      controls.dispose();
+      floor.dispose();
+      renderer.dispose();
+      renderer.domElement.remove();
+    };
+    if (lineup && camera instanceof T.OrthographicCamera) {
+      scene.add(lineup.group);
+      controls.zoomToCursor = true;
+      // All models stand at rest. Even a full pack only redraws on interaction.
+      const draw = () => {
+        floor.visible = state.current.grid;
+        sun.intensity = state.current.bright ? 2 : 0.3;
+        renderer.render(scene, camera);
+      };
+      redraw.current = draw;
+      controls.addEventListener("change", draw);
+      reset.current = () => {
+        controls.target.copy(
+          framePack(camera, lineup.bounds, el.clientWidth, el.clientHeight),
         );
-      const pivot = pivots.get(p.id)!;
-      g.translate(p.at[0] - pivot[0], p.at[1] - pivot[1], p.at[2] - pivot[2]);
-      const m = new T.Mesh(g, mat);
-      m.position.set(...pivot);
-      if (p.parent) m.position.sub(new T.Vector3(...pivots.get(p.parent)!));
-      (nodes.get(p.parent ?? "") ?? root).add(m);
-      nodes.set(p.id, m);
+        controls.update();
+        draw();
+      };
+      return () => {
+        redraw.current = () => {};
+        controls.removeEventListener("change", draw);
+        lineup.dispose();
+        dispose();
+      };
     }
+    controls.enableDamping = true;
+    const model = creatureModel(c);
+    const { root, nodes, legs, drop } = model;
+    const shadow = groundShadow();
+    scene.add(root, shadow);
     const arc = hopArc(movement);
     const hops = eventHops(c, arc);
     const { width, height: bodyHeight } = collision(c);
@@ -447,80 +461,99 @@ export default function View({
     });
     return () => {
       renderer.setAnimationLoop(null);
-      size.disconnect();
-      controls.dispose();
-      nodes.forEach((m) => m.geometry.dispose());
-      map.dispose();
-      mat.dispose();
+      model.dispose();
       player.children.forEach((piece) => (piece as T.Mesh).geometry.dispose());
       silhouette.dispose();
       outline.dispose();
-      floor.dispose();
       shadow.geometry.dispose();
       shadow.material.dispose();
-      renderer.dispose();
-      renderer.domElement.remove();
+      dispose();
     };
-  }, [c, compare]);
+  }, [c, compare, pack]);
   const dims = dimensions(
     c,
     (c.scale ?? 1) * (baby && c.breed !== "none" ? 0.55 : 1),
   );
   return (
-    <section className="viewport">
+    <section className={pack ? "viewport packView" : "viewport"}>
       <div ref={ref} className="scene" />
-      <div className="info">
-        <h1>{c.name}</h1>
-        <small>
-          {c.parts.length} cuboids　/　
-          {[dims.width, dims.height, dims.length]
-            .map((n) => +n.toFixed(3))
-            .join(" × ")}{" "}
-          blocks (W/H/L)
-        </small>
-        {mode === "Fly" && (
-          <p className="clip-name">
-            {altitude
-              ? `${movement?.type === "hover" ? "Hover" : "Fly"} · ${altitude} blocks`
-              : "Wing preview only"}
-          </p>
-        )}
-        {movement &&
-          "jumpHeight" in movement &&
-          (mode === "Walk" || mode === "Fast walk") && (
+      {onPackChange && (
+        <div className="viewMode panel" role="group" aria-label="Preview mode">
+          <button aria-pressed={!pack} onClick={() => onPackChange(false)}>
+            <Box /> Single
+          </button>
+          <button aria-pressed={!!pack} onClick={() => onPackChange(true)}>
+            <Boxes /> Pack
+          </button>
+        </div>
+      )}
+      {pack ? (
+        <div className="info">
+          <h1 title={pack.name}>{pack.name}</h1>
+          <small>
+            {pack.creatures.length}{" "}
+            {pack.creatures.length === 1 ? "creature" : "creatures"} · True
+            scale
+          </small>
+        </div>
+      ) : (
+        <div className="info">
+          <h1>{c.name}</h1>
+          <small>
+            {c.parts.length} cuboids　/　
+            {[dims.width, dims.height, dims.length]
+              .map((n) => +n.toFixed(3))
+              .join(" × ")}{" "}
+            blocks (W/H/L)
+          </small>
+          {mode === "Fly" && (
             <p className="clip-name">
-              {movement.type === "hop_only" ? "Hop only" : "Walk + hop"} ·{" "}
-              {movement.jumpHeight} blocks
+              {altitude
+                ? `${movement?.type === "hover" ? "Hover" : "Fly"} · ${altitude} blocks`
+                : "Wing preview only"}
             </p>
           )}
-        {active && (
-          <p className="clip-name">
-            {active.name} ·{" "}
-            {reaction(active.trigger)
-              ? "One shot"
-              : !active.hopHeight &&
-                  active.tracks.every((t) => t.frames.length === 1)
-                ? "Held pose"
-                : `${+(active.seconds / c.tempo).toFixed(2)}s loop`}{" "}
-            · {mode.replaceAll("_", " ")}
-          </p>
-        )}
-      </div>
+          {movement &&
+            "jumpHeight" in movement &&
+            (mode === "Walk" || mode === "Fast walk") && (
+              <p className="clip-name">
+                {movement.type === "hop_only" ? "Hop only" : "Walk + hop"} ·{" "}
+                {movement.jumpHeight} blocks
+              </p>
+            )}
+          {active && (
+            <p className="clip-name">
+              {active.name} ·{" "}
+              {reaction(active.trigger)
+                ? "One shot"
+                : !active.hopHeight &&
+                    active.tracks.every((t) => t.frames.length === 1)
+                  ? "Held pose"
+                  : `${+(active.seconds / c.tempo).toFixed(2)}s loop`}{" "}
+              · {mode.replaceAll("_", " ")}
+            </p>
+          )}
+        </div>
+      )}
       <div className="tools panel">
-        <button
-          title="Compare with a 1.8-block player"
-          aria-pressed={compare}
-          onClick={() => showPlayer(!compare)}
-        >
-          <PersonStanding />
-        </button>
-        <button
-          title="Show collision box"
-          aria-pressed={hitbox}
-          onClick={() => showHitbox(!hitbox)}
-        >
-          <Box />
-        </button>
+        {!pack && (
+          <>
+            <button
+              title="Compare with a 1.8-block player"
+              aria-pressed={compare}
+              onClick={() => showPlayer(!compare)}
+            >
+              <PersonStanding />
+            </button>
+            <button
+              title="Show collision box"
+              aria-pressed={hitbox}
+              onClick={() => showHitbox(!hitbox)}
+            >
+              <Box />
+            </button>
+          </>
+        )}
         <button title="Reset camera" onClick={() => reset.current()}>
           <Focus />
         </button>
@@ -539,30 +572,32 @@ export default function View({
           <Grid2x2 />
         </button>
       </div>
-      <div className="play panel">
-        <button title="Playback" onClick={() => play(!playing)}>
-          {playing ? <Pause /> : <Play />}
-        </button>
-        {actions.map((a) => (
-          <button
-            key={a}
-            aria-pressed={(actions.includes(mode) ? mode : "Idle") === a}
-            onClick={() => set(a)}
-          >
-            {a.replaceAll("_", " ")}
-            {previewClip(a) && (
-              <span aria-hidden="true" style={{ color: "var(--accent)" }}>
-                ◆
-              </span>
-            )}
+      {!pack && (
+        <div className="play panel">
+          <button title="Playback" onClick={() => play(!playing)}>
+            {playing ? <Pause /> : <Play />}
           </button>
-        ))}
-        {c.breed !== "none" && (
-          <button className="age" onClick={() => age(!baby)}>
-            {baby ? "Baby" : "Adult"} ↕
-          </button>
-        )}
-      </div>
+          {actions.map((a) => (
+            <button
+              key={a}
+              aria-pressed={(actions.includes(mode) ? mode : "Idle") === a}
+              onClick={() => set(a)}
+            >
+              {a.replaceAll("_", " ")}
+              {previewClip(a) && (
+                <span aria-hidden="true" style={{ color: "var(--accent)" }}>
+                  ◆
+                </span>
+              )}
+            </button>
+          ))}
+          {c.breed !== "none" && (
+            <button className="age" onClick={() => age(!baby)}>
+              {baby ? "Baby" : "Adult"} ↕
+            </button>
+          )}
+        </div>
+      )}
       <small className="hint">
         Drag to orbit　 ·　 Right-drag to pan　 ·　 Scroll to zoom
       </small>

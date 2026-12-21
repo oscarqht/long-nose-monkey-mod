@@ -321,6 +321,27 @@ async function run() {
     await page.waitForSelector("canvas");
     await checkTheme("light");
     await shot("light");
+    const mode = page.locator('.viewMode [aria-pressed="true"]');
+    assert.equal((await mode.innerText()).trim(), "Single");
+    const selection = await page.locator(".info h1").innerText();
+    await click("Pack");
+    await page.waitForSelector(".packView canvas");
+    assert.equal(await page.locator(".lineup button").count(), 3);
+    assert.ok(await page.locator(".properties").isHidden());
+    assert.ok(await page.getByTitle("Playback").isHidden());
+    await shot("pack");
+    const scene = page.locator(".scene canvas");
+    await scene.hover();
+    const framed = await scene.screenshot();
+    await page.mouse.wheel(0, -400);
+    assert.ok(!framed.equals(await scene.screenshot()));
+    await title("Reset camera");
+    await scene.hover(); // Exclude the reset button’s hover highlight.
+    assert.ok(framed.equals(await scene.screenshot()));
+    await click("Single");
+    assert.equal(await page.locator(".info h1").innerText(), selection);
+    assert.ok(await page.getByTitle("Playback").isVisible());
+    console.log("PASS pack preview, zoom, camera reset and Single selection");
     await page.emulateMedia({ colorScheme: "dark" });
     await checkTheme("dark");
     await page.reload();

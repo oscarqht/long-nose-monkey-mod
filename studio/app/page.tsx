@@ -104,6 +104,7 @@ export default function Studio() {
     [error, fail] = useState(""),
     [progress, status] = useState(""),
     [seconds, time] = useState(0),
+    [packMode, setPackMode] = useState(false),
     [part, pick] = useState(0),
     [tab, inspect] = useState("Basics"),
     [cue, signal] = useState<{ creature: Creature; trigger: string }>(),
@@ -111,6 +112,7 @@ export default function Studio() {
     file = useRef<HTMLInputElement>(null),
     end = useRef<HTMLDivElement>(null);
   const list = current?.creatures ?? [],
+    inPack = packMode && list.length > 0,
     c = list[idx] ?? blankCreature(),
     dims = dimensions(c),
     hit = collision(c),
@@ -250,6 +252,7 @@ export default function Studio() {
     fail("");
   }
   function add(copy: boolean) {
+    setPackMode(false);
     update([
       ...list,
       {
@@ -606,7 +609,35 @@ Choices: ${JSON.stringify(options)}. Bounds: ${JSON.stringify(ranges)}. These ar
           )}
         </div>
       )}
-      <aside hidden={!current}>
+      {inPack && (
+        <aside className="lineup">
+          <h3>
+            <Boxes /> Lineup
+            <i />
+            <small>Height (blocks)</small>
+          </h3>
+          <div className="collection">
+            {list.map((x, i) => (
+              <button
+                key={x.id}
+                disabled={busy}
+                title={`View ${x.name} in Single mode`}
+                onClick={() => {
+                  if (i !== idx) switchTo(i);
+                  setPackMode(false);
+                }}
+              >
+                <Face colors={x.colors} />
+                {x.name}
+                <i />
+                <small>{+dimensions(x).height.toPrecision(4)}</small>
+              </button>
+            ))}
+          </div>
+          <small>Select a creature to view it on its own.</small>
+        </aside>
+      )}
+      <aside hidden={!current || inPack}>
         <fieldset disabled={busy}>
           <h3>
             <Boxes />
@@ -829,10 +860,12 @@ Choices: ${JSON.stringify(options)}. Bounds: ${JSON.stringify(ranges)}. These ar
         <View
           key={current.id + c.id}
           c={c}
+          pack={inPack ? current : undefined}
+          onPackChange={setPackMode}
           cue={cue?.creature === c ? cue : undefined}
         />
       )}
-      <aside hidden={!list.length} className="properties">
+      <aside hidden={!list.length || inPack} className="properties">
         <h3>
           <SlidersHorizontal />
           Properties
@@ -845,7 +878,7 @@ Choices: ${JSON.stringify(options)}. Bounds: ${JSON.stringify(ranges)}. These ar
           ))}
         </nav>
         <fieldset disabled={busy} key={current?.id + c.id}>
-          {tab === "Basics" ? (
+          {inPack ? null : tab === "Basics" ? (
             <>
               <label>
                 Name

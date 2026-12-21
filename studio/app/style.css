@@ -256,7 +256,20 @@ h4 {
   border-top: 1px solid var(--line);
   font-weight: 600;
 }
+.lineup .collection {
+  max-height: none;
+  flex-shrink: 0;
+}
+.lineup button {
+  padding: 5px 0;
+  text-align: left;
+}
+.lineup small {
+  font-variant-numeric: tabular-nums;
+  flex-shrink: 0;
+}
 .viewport {
+  container-type: inline-size;
   position: relative;
   overflow: hidden;
   min-width: 0;
@@ -275,6 +288,7 @@ h4 {
 .info {
   left: 28px;
   top: 26px;
+  max-width: calc(50% - 130px);
   pointer-events: none;
 }
 h1 {
@@ -291,6 +305,49 @@ h1 {
 .tools {
   right: 22px;
   top: 22px;
+}
+.packView {
+  grid-column: 2 / -1;
+}
+.packView .tools {
+  display: flex;
+}
+.info h1 {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.viewMode {
+  position: absolute;
+  display: flex;
+  gap: 3px;
+  top: 22px;
+  left: 50%;
+  transform: translateX(-50%);
+}
+@container (width < 680px) {
+  .viewMode {
+    left: 14px;
+    top: 14px;
+    transform: none;
+  }
+  .tools {
+    right: 14px;
+    top: 14px;
+  }
+  .info {
+    left: 20px;
+    top: 74px;
+    max-width: calc(100% - 100px);
+  }
+  .packView .info {
+    max-width: calc(100% - 40px);
+  }
+}
+@container (width < 350px) {
+  .viewMode svg {
+    display: none;
+  }
 }
 .play,
 .hint {
