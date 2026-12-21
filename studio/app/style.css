@@ -364,6 +364,17 @@ h1 {
   flex-wrap: wrap;
   justify-content: center;
 }
+.packView .play {
+  width: max-content;
+  flex-wrap: nowrap;
+  justify-content: flex-start;
+  overflow-x: auto;
+}
+.packView .play button:first-child {
+  position: sticky;
+  left: 0;
+  background: var(--bg);
+}
 .age {
   border-left: 1px solid var(--line);
 }

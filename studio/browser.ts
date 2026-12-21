@@ -328,7 +328,15 @@ async function run() {
     await page.waitForSelector(".packView canvas");
     assert.equal(await page.locator(".lineup button").count(), 3);
     assert.ok(await page.locator(".properties").isHidden());
-    assert.ok(await page.getByTitle("Playback").isHidden());
+    const shared = page.getByRole("group", { name: "Shared animations" });
+    assert.deepEqual(await shared.locator("[aria-pressed]").allTextContents(), [
+      "Idle",
+      "Walk",
+      "Fast walk",
+      "Sit",
+    ]);
+    assert.ok(await shared.getByRole("button", { name: "Play" }).isVisible());
+    assert.ok(await shared.locator(".age").isHidden());
     await shot("pack");
     const scene = page.locator(".scene canvas");
     await scene.hover();
@@ -338,10 +346,38 @@ async function run() {
     await title("Reset camera");
     await scene.hover(); // Exclude the reset button’s hover highlight.
     assert.ok(framed.equals(await scene.screenshot()));
+    const rect = (await scene.boundingBox())!;
+    const lineupFrame = () =>
+      page.screenshot({
+        clip: { ...rect, y: rect.y + rect.height / 4, height: rect.height / 2 },
+      });
+    await shared.getByRole("button", { name: "Walk", exact: true }).click();
+    assert.equal(
+      await shared.locator('[aria-pressed="true"]').innerText(),
+      "Walk",
+    );
+    const walking = await lineupFrame();
+    await pause(220);
+    assert.ok(!walking.equals(await lineupFrame()));
+    await shared.getByRole("button", { name: "Pause" }).click();
+    await pause(150);
+    const still = await lineupFrame();
+    await pause(220);
+    assert.ok(still.equals(await lineupFrame()));
+    await shared.getByRole("button", { name: "Play" }).click();
+    await pause(220);
+    assert.ok(!still.equals(await lineupFrame()));
+    await shot("pack-walk");
     await click("Single");
+    assert.equal(
+      await page.locator('.play [aria-pressed="true"]').innerText(),
+      "Idle",
+    );
     assert.equal(await page.locator(".info h1").innerText(), selection);
     assert.ok(await page.getByTitle("Playback").isVisible());
-    console.log("PASS pack preview, zoom, camera reset and Single selection");
+    console.log(
+      "PASS shared pack actions, play/pause/resume, zoom, camera reset and Single selection",
+    );
     await page.emulateMedia({ colorScheme: "dark" });
     await checkTheme("dark");
     await page.reload();
