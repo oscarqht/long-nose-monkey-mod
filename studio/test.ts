@@ -23,7 +23,8 @@ import {
   convertVisualHops,
 } from "./src/engine";
 import { rig, joint } from "./src/rig";
-import { Euler, Vector3 } from "three";
+import { Box3, Euler, Group, OrthographicCamera, Vector3 } from "three";
+import { framePack, packLineup } from "./src/preview";
 import { generationState, pendingGeneration } from "./src/packs";
 import { GET, POST } from "./app/api/packs/route";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
@@ -436,6 +437,65 @@ test("separate ear and paw surfaces without moving pivots or touching neighbors"
     [...surfaceOffsets([body, adjacent, { ...body }, { ...body }]).values()],
     [0, 0, 1 / 64, 2 / 64],
   );
+});
+
+test("pack preview grounds real meshes in order without normalizing scale", () => {
+  const wide = sample();
+  wide.parts.find((p) => p.id === "left_fan")!.at = [48, 10, 0];
+  wide.parts.find((p) => p.id === "tail_tip")!.at = [-43, -5, -48];
+  const list = [
+    { ...blankCreature(), scale: 0.005 },
+    wide,
+    { ...blankCreature(), scale: 128 },
+  ];
+  const before = structuredClone(list);
+  const { group, bounds, dispose } = packLineup(list);
+  group.updateMatrixWorld();
+  const boxes = group.children
+    .filter((root) => root instanceof Group)
+    .map((root) => new Box3().setFromObject(root, true));
+  assert.equal(boxes.length, list.length);
+  for (const [i, box] of boxes.entries()) {
+    assert.ok(Math.abs(box.min.y) < 1e-6);
+    assert.ok(Math.abs(box.getCenter(new Vector3()).z) < 1e-6);
+    if (i) assert.ok(box.min.x > boxes[i - 1].max.x);
+  }
+  assert.equal(boxes[0].max.y, 16 * 0.005);
+  assert.ok(boxes[1].getSize(new Vector3()).x >= 97);
+  assert.equal(boxes[2].max.y, 16 * 128);
+  assert.ok(Math.abs(bounds.min.x + bounds.max.x) < 1e-6);
+  dispose();
+  assert.deepEqual(list, before);
+});
+
+test("pack camera refits a single model and a full lineup after zoom and resize", () => {
+  const camera = new OrthographicCamera();
+  for (const count of [1, 3, 16]) {
+    const list = Array.from({ length: count }, (_, i) => sample(i % 3));
+    const { bounds, dispose } = packLineup(list);
+    for (const [width, height] of [
+      [320, 660],
+      [1160, 800],
+      [1600, 360],
+    ]) {
+      camera.zoom = 12;
+      camera.position.set(-500, 700, 300);
+      framePack(camera, bounds, width, height);
+      assert.equal(camera.zoom, 1);
+      assert.ok(
+        bounds.getCenter(new Vector3()).project(camera).length() < 1e-6,
+      );
+      for (const { x } of [bounds.min, bounds.max])
+        for (const { y } of [bounds.min, bounds.max])
+          for (const { z } of [bounds.min, bounds.max]) {
+            const point = new Vector3(x, y, z).project(camera);
+            assert.ok(Math.abs(point.x) < 0.87);
+            assert.ok(Math.abs(point.y) < 0.8);
+            assert.ok(Math.abs(point.z) < 1);
+          }
+    }
+    dispose();
+  }
 });
 
 test("resize patches preserve the rig and propagate to every export", () => {
