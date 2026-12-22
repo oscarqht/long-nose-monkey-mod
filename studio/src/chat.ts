@@ -9,6 +9,7 @@ export type Turn = {
   role: "user" | "assistant";
   text: string;
   images?: string[];
+  previewForm?: "adult" | "baby";
   failures?: string[];
 };
 export type Thread = { id: string; version: number; turns: Turn[]; job: Job };

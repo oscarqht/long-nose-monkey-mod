@@ -896,33 +896,11 @@ test("seal generation: interrupted save, stale revision and reload after lost ac
   assert.equal(reloaded.packs[0].name, "Changed elsewhere");
 });
 
-test("generation commits after disconnect and preserves concurrent changes", async (t) => {
-  const { createServer } = await import("node:http");
-  const { POST: generate } = await import("./app/api/generate/route");
+async function useTestProvider(
+  t: import("node:test").TestContext,
+  provider: import("node:http").Server,
+) {
   const dir = mkdtempSync(tmpdir() + "/studio-generation-");
-  const name = "Harbor Seal";
-  const content = JSON.stringify({
-    message: "Done",
-    creature: { ...sample(), name },
-  });
-  let finish: () => void = () => assert.fail("no stream");
-  const provider = createServer(async (req, res) => {
-    let body = "";
-    for await (const part of req) body += part;
-    if (!JSON.parse(body).stream) {
-      res.setHeader("Content-Type", "application/json");
-      res.end(JSON.stringify({ choices: [{ message: { content } }] }));
-      return;
-    }
-    finish = () =>
-      res.end(
-        "data: " +
-          JSON.stringify({ choices: [{ delta: { content } }] }) +
-          "\n\ndata: [DONE]\n\n",
-      );
-    res.writeHead(200, { "Content-Type": "text/event-stream" });
-    res.flushHeaders();
-  });
   await new Promise<void>((resolve) =>
     provider.listen(0, "127.0.0.1", resolve),
   );
@@ -946,6 +924,163 @@ test("generation commits after disconnect and preserves concurrent changes", asy
     rmSync(dir, { recursive: true, force: true });
   });
   Object.assign(process.env, env);
+}
+
+test("chat keeps the original baby when making only adult monkey eyes rectangular", async (t) => {
+  const { createServer } = await import("node:http");
+  const { run } = await import("./src/chat-runner");
+  const { accept, submission, history } = await import("./src/chat-store");
+  const monkey = { ...sample(), name: "Snuffle Monkey" };
+  const parts = structuredClone(monkey.parts);
+  for (const p of parts) if (p.id.endsWith("_eye")) p.size = [3, 1, 1];
+  assert.notDeepEqual(parts, monkey.parts);
+  const plan = {
+    plan: "Make adult eyes horizontal rectangles.",
+    behavior: "Keep big eyes until maturity.",
+    features: [{ id: "appearance", request: "Change adult eyes only" }],
+  };
+  const replies = [
+    plan, // Missing scope must be corrected before confirmation.
+    { ...plan, modelForm: "adult" },
+    { message: "Oops", parts, babyParts: parts }, // Reject a cross-form write.
+    { message: "Adult eyes updated", parts },
+  ];
+  const prompts: string[] = [];
+  await useTestProvider(
+    t,
+    createServer(async (req, res) => {
+      let body = "";
+      for await (const part of req) body += part;
+      prompts.push(JSON.parse(body).messages[0].content);
+      const content = JSON.stringify(replies.shift());
+      res.setHeader("Content-Type", "application/json");
+      res.end(JSON.stringify({ choices: [{ message: { content } }] }));
+    }),
+  );
+  const { access } = await import("./src/pack-store");
+  const packId = crypto.randomUUID(),
+    id = crypto.randomUUID(),
+    creatureId = monkey.id;
+  const saved = await access([
+    {
+      id: packId,
+      revision: null,
+      value: { id: packId, name: "Monkeys", creatures: [monkey] },
+    },
+  ]).json();
+  const input = submission.parse({
+    packId,
+    id,
+    creatureId,
+    version: 0,
+    revision: saved.revisions[packId],
+    action: "send",
+    previewForm: "baby",
+    text: "pls make adult eyes smaller and horizontal rectangle shape, looking silly. while keeping big eyes for baby",
+  });
+  const interview = accept(input);
+  await run(interview.thread, interview.pack, creatureId, "");
+  const thread = history(
+    new URLSearchParams({ packId, id, creatureId }),
+  ).thread!;
+  const review = thread.turns.at(-1)!;
+  assert.match(prompts[0], /Selected preview: baby/);
+  assert.match(prompts[0], /babyParts/);
+  assert.match(review.text, /Adult only · keep baby unchanged/);
+  assert.ok(
+    !hasConfirmation(
+      [
+        { role: "assistant", content: review.text },
+        { role: "user", content: confirmation },
+      ],
+      { ...review.proposal, modelForm: "both" },
+    ),
+  );
+  const legacy = readInterview(JSON.stringify(plan), false);
+  const approved = [
+    { role: "assistant", content: legacy.text },
+    { role: "user", content: confirmation },
+  ];
+  assert.ok(hasConfirmation(approved, plan, false)); // Creation needs no existing model.
+  assert.ok(!hasConfirmation(approved, plan, true));
+  const job = accept({ ...input, action: "confirm", version: thread.version });
+  await run(job.thread, job.pack, creatureId, "");
+  assert.match(prompts[2], /"parts" \(adult only\)/);
+  assert.equal(prompts.length, 4);
+  const reloaded = await GET().json();
+  assert.deepEqual(
+    reloaded.packs.find((p: { id: string }) => p.id === packId).creatures,
+    [{ ...monkey, parts, babyParts: monkey.parts }],
+  );
+});
+
+test("confirmed model patches isolate both directions and reject out-of-scope fields", () => {
+  const current = creatures[0];
+  const parts = structuredClone(current.parts),
+    babyParts = structuredClone(current.parts);
+  for (const p of parts) if (p.id.endsWith("_eye")) p.size = [3, 1, 1];
+  for (const p of babyParts) {
+    if (p.id.endsWith("_eye")) p.size = [5, 7, 1];
+    if (p.id === "body") p.size = [8, 7, 11];
+  }
+  const reply = (patch: object) =>
+    JSON.stringify({ message: "Done", ...patch });
+  const baby = parseReply(reply({ babyParts }), current, "baby").creature;
+  assert.deepEqual(baby, { ...current, babyParts });
+  const adult = parseReply(reply({ parts }), baby, "adult").creature;
+  assert.deepEqual(adult, { ...current, parts, babyParts });
+  assert.deepEqual(
+    parseReply(reply({ parts, babyParts }), current, "both").creature,
+    adult,
+  );
+  assert.deepEqual(
+    parseReply(
+      reply({ creature: { ...adult, name: "Monkey", babyParts: parts } }),
+      adult,
+      "shared",
+    ).creature,
+    { ...adult, name: "Monkey" },
+  );
+  for (const patch of [
+    { parts },
+    { babyParts, scale: 2 },
+    { creature: adult },
+    { resize: { factor: 2 } },
+    { babyParts: [] },
+  ])
+    assert.throws(() => parseReply(reply(patch), current, "baby"), {
+      name: "ZodError",
+    });
+  assert.throws(() => parseReply(reply({ parts }), current, "both"));
+});
+
+test("generation commits after disconnect and preserves concurrent changes", async (t) => {
+  const { createServer } = await import("node:http");
+  const { POST: generate } = await import("./app/api/generate/route");
+  const name = "Harbor Seal";
+  const content = JSON.stringify({
+    message: "Done",
+    creature: { ...sample(), name },
+  });
+  let finish: () => void = () => assert.fail("no stream");
+  const provider = createServer(async (req, res) => {
+    let body = "";
+    for await (const part of req) body += part;
+    if (!JSON.parse(body).stream) {
+      res.setHeader("Content-Type", "application/json");
+      res.end(JSON.stringify({ choices: [{ message: { content } }] }));
+      return;
+    }
+    finish = () =>
+      res.end(
+        "data: " +
+          JSON.stringify({ choices: [{ delta: { content } }] }) +
+          "\n\ndata: [DONE]\n\n",
+      );
+    res.writeHead(200, { "Content-Type": "text/event-stream" });
+    res.flushHeaders();
+  });
+  await useTestProvider(t, provider);
   const initial = await GET().json(),
     pack = initial.packs[0];
   const controller = new AbortController();
@@ -993,6 +1128,15 @@ test("generation commits after disconnect and preserves concurrent changes", asy
     );
   const revision = initial.revisions[pack.id];
   assert.equal((await request(revision, false, false)).status, 400);
+  const unscoped = readInterview(
+    JSON.stringify({
+      plan: "Change eyes",
+      behavior: "Keep baby eyes",
+      features: [{ id: "appearance", request: "Adult eyes" }],
+    }),
+    true,
+  );
+  assert.equal((await request(revision, false, true, unscoped)).status, 400);
   const unsupported = readInterview(
     JSON.stringify({
       plan: "Carry a baby.",

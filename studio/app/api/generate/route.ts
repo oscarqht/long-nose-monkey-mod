@@ -2,7 +2,11 @@ import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { access } from "../../../src/pack-store";
 import { sharedPack, type Snapshot } from "../../../src/packs";
-import { hasConfirmation } from "../../../src/grilling";
+import {
+  hasConfirmation,
+  missingModelForm,
+  type Proposal,
+} from "../../../src/grilling";
 import { parseReply, blankCreature } from "../../../src/model";
 import { providerTimeout, readPlan } from "../../../src/plan-stream";
 import { lookup } from "node:dns/promises";
@@ -18,7 +22,7 @@ const destination = z.strictObject({
 });
 
 // Read before contacting the provider; never hold a database lock during generation.
-async function prepareSave(input: unknown) {
+async function prepareSave(input: unknown, proposal: Proposal) {
   const { packId, revision, creatureId } = destination.parse(input);
   const response = access();
   if (!response.ok)
@@ -33,11 +37,18 @@ async function prepareSave(input: unknown) {
   )
     return error(409, "Pack changed. Reload before generating.");
 
+  if (selected && missingModelForm(proposal))
+    return error(400, "Review a new plan specifying which model to edit.");
+
   return async (content: string) => {
     let generated;
     try {
       generated = {
-        ...parseReply(content, selected ?? blankCreature()).creature,
+        ...parseReply(
+          content,
+          selected ?? blankCreature(),
+          selected ? (proposal.modelForm ?? "shared") : undefined,
+        ).creature,
         id: creatureId,
       };
     } catch {
@@ -171,7 +182,7 @@ export async function POST(request: Request) {
     if (input.destination !== undefined) {
       if (!hasConfirmation(input.messages, input.proposal))
         return error(400, "Confirm the creature plan before generating.");
-      const prepared = await prepareSave(input.destination);
+      const prepared = await prepareSave(input.destination, input.proposal);
       if (prepared instanceof Response) return prepared;
       save = prepared;
     }
