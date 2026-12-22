@@ -1,5 +1,6 @@
 "use client";
-import { pendingGeneration, type PendingGeneration } from "../src/packs";
+import { useChat } from "./useChat";
+import type { Turn } from "../src/chat";
 import { uuidV4 } from "../src/uuid";
 import { useState, useRef, useEffect, useMemo } from "react";
 import type { ChatMessage } from "@bro-harness/core";
@@ -28,41 +29,18 @@ import {
   blankCreature,
   creature,
   pack,
-  generateReply,
-  animationPrompt,
   options,
   ranges,
   dimensions,
   collision,
   extreme,
 } from "../src/model";
-import { ZodError } from "zod";
-import { lines, providerTimeout } from "../src/plan-stream";
 import { usePacks } from "./usePacks";
 import View from "./view";
 import Simulation from "./simulation";
 import EngineFields from "./engine-fields";
 import { exportWarnings } from "../src/engine";
 import Intake from "./intake";
-import {
-  confirmation,
-  grilling,
-  generateInterview,
-  type Question,
-  type Proposal,
-} from "../src/grilling";
-
-type Turn = {
-  timestamp: number;
-  kind?: "questions" | "plan";
-  blocked?: boolean;
-  proposal?: Proposal;
-  questions?: Question[];
-  revision?: string | null;
-  role: "user" | "assistant";
-  text: string;
-  images?: string[];
-};
 const emptyChat: Turn[] = [];
 // Plans and capability labels are reviewed as literal text, not provider Markdown.
 const chatSlots: AssistantSlots = {
@@ -108,14 +86,11 @@ export default function Studio() {
     [name, setName] = useState(""),
     [dialog, show] = useState(""),
     [model, configure] = useState(""),
-    [hist, record] = useState<Record<string, Turn[]>>({}),
     [chatSession, resetChat] = useState(0),
     [draft, type] = useState(""),
     [attachments, attach] = useState<(string | FileReader)[]>([]),
     [exportError, setExportError] = useState(""),
     [error, fail] = useState(""),
-    [progress, status] = useState(""),
-    [seconds, time] = useState(0),
     [packMode, setPackMode] = useState(false),
     [part, pick] = useState(0),
     [tab, inspect] = useState("Basics"),
@@ -130,7 +105,23 @@ export default function Studio() {
     hit = collision(c),
     p = c.parts[part] ?? c.parts[0],
     chatKey = `${current?.id}:${list.length ? c.id : ""}`,
-    chat = hist[chatKey] ?? emptyChat,
+    shared = useChat(
+      current?.id,
+      list.length ? c.id : "",
+      revision,
+      (receipt) => {
+        if (!dirty && !storageError) {
+          void saveGeneration(receipt, false, receipt);
+          pick(0);
+          if (receipt.value.id !== current.id)
+            fail(
+              "Pack changed during generation. Saved in a new recovered pack.",
+            );
+        }
+      },
+    ),
+    { thread, progress } = shared,
+    chat = thread?.turns ?? emptyChat,
     images = attachments.filter((item) => typeof item === "string"),
     reading = images.length !== attachments.length,
     latest = chat.at(-1),
@@ -168,14 +159,13 @@ export default function Studio() {
   useEffect(() => {
     if (!intake || progress || error)
       end.current?.scrollIntoView({ block: "nearest" });
-  }, [hist, progress, error, intake]);
+  }, [chat, progress, error, intake]);
   function update(next: Creature[]) {
     setPacks(packs.map((x) => (x === current ? { ...x, creatures: next } : x)));
   }
   function switchPack(id: string) {
     activate(id);
     switchTo(0);
-    record({});
     inspect("Basics");
     show("");
   }
@@ -288,182 +278,39 @@ export default function Studio() {
     ]);
     switchTo(list.length);
   }
-  async function send(confirmPlan = false, answer = draft) {
+  async function send(confirmPlan = false, answer = draft, retryJob = false) {
     if (
       busy ||
+      shared.loading ||
       reading ||
       dirty ||
       storageError ||
       !current ||
-      (confirmPlan ? !canConfirm : !answer.trim() && !images.length)
+      (!retryJob &&
+        (confirmPlan ? !canConfirm : !answer.trim() && !images.length))
     )
       return;
-    const chatId = list.length ? c.id : "mob_" + uuidV4().slice(0, 8);
-    const turns: Turn[] = [
-        ...chat,
-        {
-          role: "user",
-          text: confirmPlan ? confirmation : answer,
-          images,
-          timestamp: Date.now(),
-        },
-      ],
-      messages = [
-        {
-          role: "system",
-          content: !confirmPlan
-            ? `${grilling}
-${interviewed ? "Continue the current interview." : "Start a fresh interview. Propose a plan immediately if the direction is clear."}
-${list.length ? `Editing ${JSON.stringify(c)}. Dimensions: ${JSON.stringify(dims)}` : "Creating the first creature in an empty pack."}
-Choices: ${JSON.stringify(options)}. Bounds: ${JSON.stringify(ranges)}. These are base creature settings; use the feature catalog for engine and animation choices.`
-            : `Apply only the latest confirmed plan. Choose sensible implementation details such as jump timing unless specified. Keep unrequested behaviors off on new creatures, including wander and followOwner. Replace the single placeholder cube when designing a new creature. Exclude extension-only requests; describe partial results in message. ${list.length ? "Preserve all unrelated details." : "Create a new creature; the current state is only a schema example."} Design a Minecraft creature. For regular edits reply ONLY JSON {"message":"brief changes","creature":full updated object}. Keep the exact fields. Message 1-600 characters. Creature name 1-36 letters (including Chinese), digits, spaces, underscores, apostrophes or hyphens. Clip names 1-32 characters. Cuboid centers at absolute [x,y,z], +Y up +Z forward, feet y=0, 16px/block before uniform scale (optional scale 0.005..128, default 1). Width and height are BASE collision only, scaled automatically. For new creatures set scale = requested height in blocks / unscaled model height in blocks. For resize-only edits reply ONLY {"message":"brief change","resize":{"height":60}} with exactly one of height, width, length (absolute blocks) or factor (relative multiplier). Current model dimensions in blocks: ${JSON.stringify(dims)}. Player height 1.8, iron golem 2.7. Aim for at most 40 parts; count before replying. For tall designs keep every center within bounds by using smaller base geometry and uniform scale. 1-48 parts parent before child, one null root. Unique IDs ASCII lowercase snake_case <=31 starting with letter. at -48..48, size integer 1..24, motion fixed/head/leg/tail/wing, color index 0-5, six #rrggbb colors. Choices ${JSON.stringify(options)}, bounds ${JSON.stringify(ranges)}. Health integer. ${animationPrompt} Current state (overrides prior turns): ${JSON.stringify(c)}`,
-        },
-        ...turns.map((t) => ({
-          role: t.role,
-          content: t.images?.length
-            ? [
-                { type: "text", text: t.text },
-                ...t.images.map((url) => ({
-                  type: "image_url",
-                  image_url: { url },
-                })),
-              ]
-            : t.text,
-        })),
-      ];
     fail("");
-    status("Connecting to provider");
-    time(0);
-    const start = Date.now();
-    let last = start;
-    const timer = setInterval(() => {
-      time(Math.floor((Date.now() - start) / 1000));
-      if (Date.now() - last > 15000) status("Waiting for more output…");
-    }, 1000);
     try {
-      if (!confirmPlan) {
-        status("Reviewing creature behavior…");
-        // No destination: even a premature creature reply cannot be saved.
-        const turn = await generateInterview(
-          interviewed,
-          async (correction) => {
-            if (correction) status("Correcting interview response…");
-            const conversation = correction
-              ? [
-                  ...messages,
-                  { role: "assistant", content: correction.text },
-                  { role: "user", content: correction.feedback },
-                ]
-              : messages;
-            const response = await fetch("/api/generate", {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ model, messages: conversation }),
-              signal: AbortSignal.timeout(providerTimeout + 5000),
-            });
-            const reply = await response.json();
-            if (!response.ok || reply.error)
-              throw Error(reply.error || "Interview failed. Retry.");
-            return reply.content;
-          },
-        );
-        record({
-          ...hist,
-          [chatKey]: [
-            ...turns,
-            { role: "assistant", ...turn, revision, timestamp: Date.now() },
-          ],
-        });
-        type("");
-        attach([]);
-        return;
-      }
-      let saved: PendingGeneration | undefined;
-      const result = await generateReply(c, async (correction) => {
-        if (correction) status("Correcting invalid creature…");
-        const conversation = correction
-          ? [
-              ...messages,
-              { role: "assistant", content: correction.text },
-              { role: "user", content: correction.feedback },
-            ]
-          : messages;
-        const response = await fetch("/api/generate", {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            Accept: "application/x-ndjson",
-          },
-          body: JSON.stringify({
-            model,
-            messages: conversation,
-            proposal: latest?.proposal,
-            destination: { packId: current.id, revision, creatureId: chatId },
-          }),
-          signal: AbortSignal.timeout(providerTimeout + 5000),
-        });
-        let text = "";
-        for await (const line of lines(response.body!, 6e6)) {
-          if (!line.trim()) continue;
-          const e = JSON.parse(line);
-          last = Date.now();
-          if (e.error) throw Error(e.error);
-          if (e.saved) saved = pendingGeneration.parse(e.saved);
-          if (typeof e.content === "string") text = e.content;
-          status(
-            e.progress
-              ? `Shaping ${e.progress.parts} parts · ${e.progress.characters} chars`
-              : "Designing creature…",
-          );
-        }
-        if (!text) throw Error("Incomplete provider response. Retry.");
-        return text;
-      });
-      status("Saving generated creature…");
-      const generated = { ...result.creature, id: chatId };
-      const creatures = list.length
-        ? list.map((x) => (x === c ? generated : x))
-        : [generated];
       if (
-        !(await saveGeneration(
-          {
-            value: { ...current, creatures },
-            revision,
-            creatureId: chatId,
-          },
-          false,
-          saved,
-        ))
-      )
-        return;
-      if (saved && (saved as PendingGeneration).value.id !== current.id)
-        fail("Pack changed during generation. Saved in a new recovered pack.");
-      pick(0);
-      record({
-        ...hist,
-        [chatKey]: [],
-        [`${current.id}:${chatId}`]: [
-          ...turns,
-          { role: "assistant", text: result.message, timestamp: Date.now() },
-        ],
-      });
-      type("");
-      attach([]);
-    } catch (e) {
-      if (e instanceof ZodError) {
-        const issue = e.issues[0];
-        const field = issue.path.join(".") || "reply";
-        fail(
-          `Invalid creature (${field}: ${issue.code}). Your last version is safe. Revise or retry.`,
-        );
-      } else if (e instanceof SyntaxError) {
-        fail("Invalid JSON. Your last version is safe. Revise or retry.");
-      } else {
-        fail(e instanceof Error ? e.message : "Could not generate. Retry.");
+        await shared.submit(
+          retryJob ? "retry" : confirmPlan ? "confirm" : "send",
+          answer,
+          images,
+          model,
+        )
+      ) {
+        if (!retryJob) {
+          type("");
+          clearImages();
+        }
       }
-    } finally {
-      clearInterval(timer);
-      status("");
+    } catch (e) {
+      fail(
+        e instanceof Error
+          ? e.message
+          : "Check shared history before retrying.",
+      );
     }
   }
   async function download(target: keyof typeof targets) {
@@ -510,7 +357,9 @@ Choices: ${JSON.stringify(options)}. Bounds: ${JSON.stringify(ranges)}. These ar
             <option
               key={x}
               disabled={
-                k === "breed" && x === "none" && !!c.engine?.behavior?.carryOffspring
+                k === "breed" &&
+                x === "none" &&
+                !!c.engine?.behavior?.carryOffspring
               }
             >
               {x}
@@ -545,7 +394,7 @@ Choices: ${JSON.stringify(options)}. Bounds: ${JSON.stringify(ranges)}. These ar
     onChange: type,
     placeholder: "Describe your creature…",
     readOnly: busy,
-    disabled: reading || dirty || !!storageError,
+    disabled: shared.loading || reading || dirty || !!storageError,
     sendTitle: "Send",
     onSend: () => send(),
     onPaste: (e) => {
@@ -776,11 +625,29 @@ Choices: ${JSON.stringify(options)}. Bounds: ${JSON.stringify(ranges)}. These ar
           <Sparkles />
           AI chat
           <i />
+          <select
+            aria-label="Shared chat history"
+            style={{ maxWidth: "49%", fontSize: 12 }}
+            disabled={busy}
+            value={thread?.id ?? ""}
+            onChange={(e) => {
+              switchTo(idx);
+              shared.open(e.target.value);
+            }}
+          >
+            <option value="">New chat</option>
+            {shared.threads.map((t, i) => (
+              <option key={t.id} value={t.id}>
+                {shared.threads.length - i} · {t.title}
+                {t.state === "done" ? "" : ` · ${t.state}`}
+              </option>
+            ))}
+          </select>
           <button
             title="New chat"
             disabled={busy}
             onClick={() => {
-              record({ ...hist, [chatKey]: [] });
+              shared.open("");
               resetChat((n) => n + 1);
               switchTo(idx);
             }}
@@ -788,9 +655,12 @@ Choices: ${JSON.stringify(options)}. Bounds: ${JSON.stringify(ranges)}. These ar
             <MessageSquarePlus />
           </button>
         </h3>
+        <small style={{ marginTop: 6, lineHeight: 1.4 }}>
+          Anyone with pack access can see sent messages and images.
+        </small>
         <article>
           <AgentChat
-            conversationId={`${chatKey}:${chatSession}`}
+            conversationId={`${chatKey}:${chatSession}:${thread?.id ?? ""}`}
             messages={transcript}
             slots={chatSlots}
             empty={
@@ -830,6 +700,9 @@ Choices: ${JSON.stringify(options)}. Bounds: ${JSON.stringify(ranges)}. These ar
                     <img key={j} alt="Reference" src={src} />
                   ))}
                   {body}
+                  {turn.failures?.map((message, index) => (
+                    <p key={index}>Earlier attempt: {message}</p>
+                  ))}
                 </>
               );
             }}
@@ -866,10 +739,22 @@ Choices: ${JSON.stringify(options)}. Bounds: ${JSON.stringify(ranges)}. These ar
                       The pack changed. Send a message to review a new plan.
                     </p>
                   ))}
-                {progress && (
-                  <p role="status">
-                    {progress} · {seconds}s / 240s
-                  </p>
+                {progress && <p role="status">{progress}</p>}
+                {shared.warning && <p role="alert">{shared.warning}</p>}
+                {shared.failed && (
+                  <>
+                    <p role="alert">{shared.failed}</p>
+                    {thread?.job.revision === revision ? (
+                      <button
+                        disabled={busy || dirty || !!storageError}
+                        onClick={() => send(false, "", true)}
+                      >
+                        Retry job
+                      </button>
+                    ) : (
+                      <p>Pack changed. Send a message to review a new plan.</p>
+                    )}
+                  </>
                 )}
                 {error && <p role="alert">{error}</p>}
                 <div ref={end} />
