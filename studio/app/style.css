@@ -195,6 +195,30 @@ select {
   margin: 8px 0;
   font-size: 12px;
 }
+.chat-loading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--accent);
+}
+.chat-loading::before {
+  content: "";
+  width: 14px;
+  height: 14px;
+  border: 2px solid var(--line);
+  border-top-color: currentColor;
+  border-radius: 50%;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .chat-loading::before {
+    animation: chat-spin 0.8s linear infinite;
+  }
+}
+@keyframes chat-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
 article .bro-chat {
   --cozy-text: 22 44 41;
   --cozy-muted: 88 110 109;

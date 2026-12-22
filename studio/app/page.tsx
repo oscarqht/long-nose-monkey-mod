@@ -628,14 +628,20 @@ export default function Studio() {
           <select
             aria-label="Shared chat history"
             style={{ maxWidth: "49%", fontSize: 12 }}
-            disabled={busy}
+            disabled={busy || shared.loading}
             value={thread?.id ?? ""}
             onChange={(e) => {
               switchTo(idx);
               shared.open(e.target.value);
             }}
           >
-            <option value="">New chat</option>
+            <option value="">
+              {shared.loading
+                ? shared.warning
+                  ? "Reconnecting…"
+                  : "Loading…"
+                : "New chat"}
+            </option>
             {shared.threads.map((t, i) => (
               <option key={t.id} value={t.id}>
                 {shared.threads.length - i} · {t.title}
@@ -645,7 +651,7 @@ export default function Studio() {
           </select>
           <button
             title="New chat"
-            disabled={busy}
+            disabled={busy || shared.loading}
             onClick={() => {
               shared.open("");
               resetChat((n) => n + 1);
@@ -664,26 +670,34 @@ export default function Studio() {
             messages={transcript}
             slots={chatSlots}
             empty={
-              <>
-                <strong>
-                  {list.length
-                    ? `Let’s shape ${c.name}.`
-                    : "Describe your first creature."}
-                </strong>
-                <p>
-                  Describe a new creature or refine this one. Attach an image to
-                  guide its look. We’ll check behavior and ask you to confirm a
-                  plan before making changes.
-                </p>
-                {[
-                  "Add a curious idle head tilt",
-                  "Make it tameable with carrots",
-                ].map((x) => (
-                  <button className="chip" key={x} onClick={() => type(x)}>
-                    {x}
-                  </button>
-                ))}
-              </>
+              shared.loading ? (
+                shared.warning ? null : (
+                  <strong className="chat-loading" role="status">
+                    Loading chat history…
+                  </strong>
+                )
+              ) : (
+                <>
+                  <strong>
+                    {list.length
+                      ? `Let’s shape ${c.name}.`
+                      : "Describe your first creature."}
+                  </strong>
+                  <p>
+                    Describe a new creature or refine this one. Attach an image
+                    to guide its look. We’ll check behavior and ask you to
+                    confirm a plan before making changes.
+                  </p>
+                  {[
+                    "Add a curious idle head tilt",
+                    "Make it tameable with carrots",
+                  ].map((x) => (
+                    <button className="chip" key={x} onClick={() => type(x)}>
+                      {x}
+                    </button>
+                  ))}
+                </>
+              )
             }
             renderMessage={(_, i, body) => {
               const turn = chat[i];
