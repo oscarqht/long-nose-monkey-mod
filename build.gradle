@@ -37,6 +37,7 @@ dependencies {
 }
 
 processResources {
+	from('studio/src/taming-items.json') { into 'com/longnosemonkey' }
 	def version = project.version
 	inputs.property "version", version
 

@@ -160,6 +160,17 @@ public record CreaturePack(int version, List<Spec> creatures) {
         return seen;
     }
 
+    private static final Set<String> TAMING_ITEMS = tamingItems();
+
+    private static Set<String> tamingItems() {
+        try (var stream = CreaturePack.class.getResourceAsStream("taming-items.json")) {
+            if (stream == null) throw new IllegalStateException("Missing Studio taming item catalog");
+            return Set.of(new Gson().fromJson(new String(stream.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8), String[].class));
+        } catch (java.io.IOException e) {
+            throw new java.io.UncheckedIOException(e);
+        }
+    }
+
     public static List<Spec> load(Path path) {
         if (!Files.exists(path)) return List.of();
         try {
@@ -172,7 +183,7 @@ public record CreaturePack(int version, List<Spec> creatures) {
             var pack = new Gson().fromJson(data, CreaturePack.class);
             check(pack.version == 1 && !pack.creatures.isEmpty() && pack.creatures.size() <= 16);
             var ids = new HashSet<String>();
-            var foods = Set.of("none","apple","carrot","wheat","melon_slice","sweet_berries","bone");
+            var breedingItems = Set.of("none","apple","carrot","wheat","melon_slice","sweet_berries","bone");
             for (Spec s : pack.creatures) {
                 check(ids.add(s.id) && s.id.matches("[a-z][a-z0-9_]{0,30}") && s.name.length() <= 36);
                 check(s.health >= 1 && s.health <= 200 && s.speed >= .05f && s.speed <= .6f);
@@ -180,7 +191,7 @@ public record CreaturePack(int version, List<Spec> creatures) {
                 check(s.width >= .2f && s.width <= 4 && s.height >= .2f && s.height <= 4);
                 check(s.tempo >= .1f && s.tempo <= 4 && s.swing >= 0 && s.swing <= 80);
                 check(!s.breed.equals("none") || s.engine.behavior() == null || !s.engine.behavior().carries());
-                check(foods.contains(s.tame) && foods.contains(s.breed));
+                check(TAMING_ITEMS.contains(s.tame) && breedingItems.contains(s.breed));
                 check(Set.of("none","feather","leather","emerald","bone","string","glowstone_dust").contains(s.drop));
                 check(Set.of("Neutral","Passive","Hostile").contains(s.temperament));
                 check(Set.of("forest","plains","jungle","river","ocean","manual").contains(s.habitat));

@@ -1,5 +1,7 @@
 # Wrinkler cookie luring and taming limits
 
+> **Historical investigation.** The restriction described below has since been lifted. Choose **Behavior → Taming item → cookie** in updated Studio and use the [updated loaders](../studio/README.md).
+
 Reviewed `long-nose-monkey-mod` at `a7ed5b8` (`main`). **Cookies are excluded by Creature Studio, not by a general Minecraft taming restriction.** A held-item rule takes an item ID; the taming field takes one value from a fixed list. The Studio schema rejects `tame: "cookie"` before any target-specific export. Fabric and Paper also validate the same list when loading a pack, so changing the dropdown alone would not be enough.
 
 ## Three different behaviors

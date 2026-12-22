@@ -4,6 +4,7 @@ import com.longnosemonkey.CreatureRig;
 import com.longnosemonkey.CreaturePack;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import static org.junit.jupiter.api.Assertions.*;
@@ -27,6 +28,12 @@ class StudioPackTest {
         Files.writeString(file, pack);
         assertEquals(2, CreaturePack.load(file).size());
         assertEquals(1f, CreaturePack.load(file).getFirst().modelScale());
+        for (String item : List.of("cookie", "bread", "honey_bottle", "cooked_cod", "bone", "wheat", "none")) {
+            Files.writeString(file, pack.replace("apple", item));
+            assertEquals(item, CreaturePack.load(file).getFirst().tame());
+        }
+        Files.writeString(file, pack.replace("none", "cookie"));
+        assertThrows(IllegalArgumentException.class, () -> CreaturePack.load(file));
         Files.writeString(file, pack.replace("\"width\":1", "\"width\":1,\"scale\":60"));
         assertEquals(60f, CreaturePack.load(file).getFirst().worldHeight());
         for (String invalid : new String[]{pack.replace("kit", "fox"), pack.replace("\"width\":1", "\"width\":1,\"scale\":0"), pack.replace("null", "\"body\""),

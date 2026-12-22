@@ -781,6 +781,7 @@ export function fabricJar(loader: Uint8Array, creatures: Creature[]) {
     !mod["com/longnosemonkey/FabricDriver.class"]?.length ||
     !mod["com/longnosemonkey/TreeSequence.class"]?.length ||
     !mod["com/longnosemonkey/CreatureFamily.class"]?.length ||
+    !mod["com/longnosemonkey/taming-items.json"]?.length ||
     !mod["com/longnosemonkey/SpatialMotion.class"]?.length ||
     !mod["com/longnosemonkey/CreatureCombat.class"]?.length
   )

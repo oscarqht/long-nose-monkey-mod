@@ -59,6 +59,7 @@ def generatePacks = tasks.register('generatePacks', JavaExec) {
 }
 
 processResources {
+	from('../studio/src/taming-items.json') { into 'com/longnosemonkey' }
 	dependsOn generatePacks
 	def version = project.version
 	inputs.property 'version', version
