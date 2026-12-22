@@ -16,6 +16,8 @@ async function run() {
   const host = "127.0.0.1",
     url = "http://127.0.0.1:34982",
     endpoint = "http://127.0.0.1:34983/v1";
+  const reopenDir = process.env.STUDIO_REOPEN;
+  const gate = Promise.withResolvers<void>();
   const fixture = createServer(async (req, res) => {
     assert.equal(req.url, "/v1/chat/completions");
     assert.ok(req.headers.authorization === "Bearer fixture-only");
@@ -25,6 +27,32 @@ async function run() {
     if (!model.includes("::")) {
       res.writeHead(404, { "content-type": "application/json" });
       res.end(JSON.stringify({ error: { message: "model not found" } }));
+      return;
+    }
+    if (reopenDir) {
+      if (raw.includes("Try blue wings")) {
+        res.writeHead(429);
+        res.end("private upstream details");
+        return;
+      }
+      const interview = messages[0].content.includes("grilling skill");
+      if (!interview) {
+        calls++;
+        await gate.promise;
+      }
+      const content = JSON.stringify(
+        interview
+          ? {
+              plan: "Give Mosswing lilac wings",
+              behavior: "Keep its steady flight.",
+              features: [{ id: "flight", request: "Physical flight" }],
+            }
+          : {
+              message: "Lilac wings are ready. Flight behavior is unchanged.",
+              creature: { ...sample(), name: "Lilac Mosswing" },
+            },
+      );
+      res.end(JSON.stringify({ choices: [{ message: { content } }] }));
       return;
     }
     if (messages[0].content.includes("grilling skill")) {
@@ -221,6 +249,84 @@ async function run() {
     for (let i = 0; i < 50; i++) {
       if (await fetch(url).catch(() => false)) break;
       await pause(200);
+    }
+    if (reopenDir) {
+      const viewport = { width: 1440, height: 960 };
+      const open = async (name: string) => {
+        const context = await browser.newContext({
+          viewport,
+          recordVideo: { dir: "../build/recordings", size: viewport },
+        });
+        const page = await context.newPage();
+        page.setDefaultTimeout(12000);
+        await page.goto(url);
+        await page.getByText("Saved · Shared").waitFor();
+        const close = async () => {
+          await context.close();
+          await page.video()!.saveAs(`../build/${name}.webm`);
+        };
+        const shot = async (label: string) => {
+          await pause(650);
+          await page.screenshot({ path: `${reopenDir}/${label}.png` });
+        };
+        return {
+          page,
+          close,
+          shot,
+          prompt: page.getByRole("textbox", {
+            name: "Describe your creature…",
+          }),
+        };
+      };
+      const first = await open("before");
+      await first.page.getByText(/Anyone with pack access/).waitFor();
+      await first.prompt.fill(
+        "Give Mosswing lilac wings. Keep its flight unchanged.",
+      );
+      await first.shot("visibility");
+      await first.prompt.press("Enter");
+      await first.page.getByRole("button", { name: "Confirm plan" }).waitFor();
+      assert.equal(calls, 0);
+      await first.shot("plan");
+      await first.page.getByRole("button", { name: "Confirm plan" }).click();
+      await first.page.getByText(/Designing creature/).waitFor();
+      await pause(850);
+      await first.close();
+      const other = await open("after");
+      await other.page.getByText(/Designing creature/).waitFor();
+      await other.shot("running");
+      assert.equal(calls, 1);
+      await pause(900);
+      gate.resolve();
+      await other.page
+        .getByRole("heading", { name: "Lilac Mosswing" })
+        .waitFor();
+      await other.shot("result");
+      await other.page.reload();
+      await other.page.getByText(/Lilac wings are ready/).waitFor();
+      await other.shot("history");
+      const history = other.page.getByLabel("Shared chat history");
+      const prior = await history.inputValue();
+      assert.ok(prior);
+      await other.page.getByTitle("New chat", { exact: true }).click();
+      await other.page.getByText(/Let’s shape Lilac Mosswing/).waitFor();
+      await other.prompt.fill("Try blue wings");
+      await other.prompt.press("Enter");
+      await other.page.getByText(/Provider 429/).waitFor();
+      await other.page.reload();
+      await other.page.getByText(/Provider 429/).waitFor();
+      await other.shot("failure");
+      assert.ok(
+        !(await other.page.content()).includes("private upstream details"),
+      );
+      await history.selectOption(prior);
+      await other.page.getByText(/Lilac wings are ready/).waitFor();
+      assert.equal(calls, 1);
+      await other.close();
+      console.log(
+        "PASS shared disclosure, confirmed generation, close first context, reconnect second context, saved result, fresh thread, safe persisted failure, reopen prior thread, one generation",
+      );
+      return;
     }
     const viewport = { width: 1440, height: 900 },
       ctx = await browser.newContext({
@@ -602,7 +708,7 @@ async function run() {
     await page.locator("article [role=alert]").waitFor();
     await shot("recovery");
     assert.equal(await page.locator("h1").innerText(), "Moonwing");
-    await click("Confirm plan");
+    await click("Retry job");
     await page.locator("article [role=alert]").waitFor({ state: "hidden" });
     await transcript
       .locator('[data-quotable-role="assistant"]')

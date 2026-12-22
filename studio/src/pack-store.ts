@@ -6,7 +6,7 @@ import { sample } from "./model";
 import { changes, sharedPack, type Snapshot } from "./packs";
 import type { z } from "zod";
 
-export function access(batch?: z.infer<typeof changes>) {
+export function transaction<T>(run: (db: DatabaseSync) => T) {
   const dir =
     process.env.STUDIO_DATA_DIR || join(process.cwd(), ".studio-data");
   let db: DatabaseSync | undefined;
@@ -30,49 +30,60 @@ export function access(batch?: z.infer<typeof changes>) {
         }),
       );
     }
-    const result: Snapshot = { packs: [], revisions: {} };
-    if (batch) {
-      for (const { id, revision, value } of batch) {
-        const next = randomUUID();
-        const write = !revision
-          ? db
-              .prepare("INSERT OR IGNORE INTO packs VALUES (?,?,?)")
-              .run(id, next, JSON.stringify(value))
-          : value
-            ? db
-                .prepare(
-                  "UPDATE packs SET revision=?, data=? WHERE id=? AND revision=?",
-                )
-                .run(next, JSON.stringify(value), id, revision)
-            : db
-                .prepare("DELETE FROM packs WHERE id=? AND revision=?")
-                .run(id, revision);
-        if (!write.changes) {
-          db.exec("ROLLBACK");
-          return Response.json(
-            { error: "Pack changed on the server." },
-            { status: 409 },
-          );
-        }
-        if (value) result.revisions[id] = next;
-      }
-    } else {
-      for (const row of db
-        .prepare("SELECT * FROM packs ORDER BY rowid")
-        .all()) {
-        const pack = sharedPack.parse(JSON.parse(String(row.data)));
-        result.packs.push(pack);
-        result.revisions[pack.id] = String(row.revision);
-      }
-    }
+    const response = run(db);
     db.exec("COMMIT");
-    return Response.json(result, { headers: { "Cache-Control": "no-store" } });
-  } catch {
-    return Response.json(
-      { error: "Pack storage unavailable." },
-      { status: 503 },
-    );
+    return response;
   } finally {
     db?.close();
   }
 }
+
+export function access(batch?: z.infer<typeof changes>) {
+  try {
+    return transaction((db) => {
+      const result: Snapshot = { packs: [], revisions: {} };
+      if (batch) {
+        for (const { id, revision, value } of batch) {
+          const next = randomUUID();
+          const write = !revision
+            ? db
+                .prepare("INSERT OR IGNORE INTO packs VALUES (?,?,?)")
+                .run(id, next, JSON.stringify(value))
+            : value
+              ? db
+                  .prepare(
+                    "UPDATE packs SET revision=?, data=? WHERE id=? AND revision=?",
+                  )
+                  .run(next, JSON.stringify(value), id, revision)
+              : db
+                  .prepare("DELETE FROM packs WHERE id=? AND revision=?")
+                  .run(id, revision);
+          if (!write.changes) throw new Conflict();
+          if (value) result.revisions[id] = next;
+        }
+      } else {
+        for (const row of db
+          .prepare("SELECT * FROM packs ORDER BY rowid")
+          .all()) {
+          const pack = sharedPack.parse(JSON.parse(String(row.data)));
+          result.packs.push(pack);
+          result.revisions[pack.id] = String(row.revision);
+        }
+      }
+      return Response.json(result, {
+        headers: { "Cache-Control": "no-store" },
+      });
+    });
+  } catch (e) {
+    if (e instanceof Conflict)
+      return Response.json(
+        { error: "Pack changed on the server." },
+        { status: 409 },
+      );
+    return Response.json(
+      { error: "Pack storage unavailable." },
+      { status: 503 },
+    );
+  }
+}
+class Conflict extends Error {}

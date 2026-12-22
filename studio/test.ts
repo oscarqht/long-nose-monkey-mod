@@ -2193,3 +2193,112 @@ test("interview repairs invalid plans once without relaxing validation", async (
   );
   assert.equal(attempts, 3);
 });
+
+test("shared chats: first creature, isolation, duplicate claims, interruption, stale plan and edit race", async (t) => {
+  const { accept, submission, history, finish, ChatConflict } =
+    await import("./src/chat-store");
+  const { transaction, access } = await import("./src/pack-store");
+  const dir = mkdtempSync(tmpdir() + "/shared-chats-"),
+    old = process.env.STUDIO_DATA_DIR;
+  process.env.STUDIO_DATA_DIR = dir;
+  t.after(() => {
+    if (old === undefined) delete process.env.STUDIO_DATA_DIR;
+    else process.env.STUDIO_DATA_DIR = old;
+    rmSync(dir, { recursive: true, force: true });
+  });
+  const packId = crypto.randomUUID(),
+    id = crypto.randomUUID();
+  const write = await access([
+    {
+      id: packId,
+      revision: null,
+      value: { id: packId, name: "Empty", creatures: [] },
+    },
+  ]).json();
+  const image = "data:image/png;base64,AAAA";
+  const start = submission.parse({
+    packId,
+    id,
+    creatureId: "",
+    revision: write.revisions[packId],
+    version: 0,
+    action: "send",
+    text: "Make a seal",
+    images: [image],
+  });
+  assert.throws(() =>
+    submission.parse({ ...start, images: Array(11).fill(image) }),
+  );
+  assert.throws(() => accept({ ...start, action: "confirm" }), ChatConflict);
+  const query = (creatureId = "", pack = packId) =>
+    history(new URLSearchParams({ packId: pack, creatureId, id })).thread;
+  const review = readInterview(
+    JSON.stringify({
+      plan: "Make a seal.",
+      behavior: "Swims.",
+      features: [{ id: "swimming", request: "Swim" }],
+    }),
+    true,
+  );
+  const reply = {
+    role: "assistant" as const,
+    text: "Ready",
+    timestamp: Date.now(),
+  };
+  function plan(input: typeof start) {
+    const { thread, pack } = accept(input);
+    assert.throws(() => accept(input), ChatConflict);
+    finish(thread, pack, input.creatureId, {
+      ...reply,
+      ...review,
+      revision: input.revision,
+    });
+    return { ...input, version: input.version + 2, action: "confirm" as const };
+  }
+  const confirm = plan(start);
+  assert.equal(query()?.turns[0].images?.[0], image);
+  assert.equal(query("other"), undefined);
+  assert.equal(query("", crypto.randomUUID()), undefined);
+  const original = accept(confirm);
+  assert.throws(() => accept(confirm), ChatConflict);
+  transaction((db) =>
+    db.exec("UPDATE jobs SET owner='previous-process' WHERE state='running'"),
+  );
+  assert.equal(query()?.job.state, "interrupted");
+  finish(original.thread, original.pack, "", reply, sample());
+  assert.equal(query()?.job.state, "interrupted");
+  const retry = { ...confirm, action: "retry" as const, version: 3 };
+  const resumed = accept(retry);
+  assert.throws(() => accept(retry), ChatConflict);
+  finish(resumed.thread, resumed.pack, "", reply, sample());
+  finish(resumed.thread, resumed.pack, "", reply, sample());
+  const snapshot = await GET().json();
+  assert.equal(snapshot.packs.length, 2);
+  const value = snapshot.packs[1],
+    creatureId = value.creatures[0].id,
+    revision = snapshot.revisions[packId];
+  assert.equal(query(), undefined);
+  assert.equal(query(creatureId)?.turns.length, 4);
+  const race = plan({ ...start, creatureId, revision, version: 5 });
+  const pending = accept(race);
+  const stale = plan({
+    ...start,
+    id: crypto.randomUUID(),
+    creatureId,
+    revision,
+  });
+  const edited = await access([
+    { id: packId, revision, value: { ...value, name: "Other editor" } },
+  ]).json();
+  assert.throws(() => accept(stale), ChatConflict);
+  assert.throws(
+    () => accept({ ...stale, revision: edited.revisions[packId] }),
+    ChatConflict,
+  );
+  finish(pending.thread, pending.pack, creatureId, reply, sample(1));
+  const final = await GET().json();
+  assert.equal(final.packs.length, 3);
+  assert.equal(final.packs[1].name, "Other editor");
+  assert.match(final.packs[2].name, /recovered/);
+  assert.equal(query(creatureId)?.job.result?.packId, final.packs[2].id);
+});

@@ -1,0 +1,62 @@
+
+> test
+> tsx --test test.ts
+
+(node:96317) [THREE_CJS_DEPRECATED] DeprecationWarning: `require("three")` is deprecated and will be removed.
+Replace `const THREE = require("three")` with `import * as THREE from "three"`.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+✔ reject duplicate IDs, broken hierarchy, executable fields and invalid bounds (4.029125ms)
+✔ correct an out-of-bounds tall creature without relaxing validation (2.848125ms)
+✔ failed correction preserves the last creature and never retries transport errors (0.767334ms)
+✔ split UTF8 and incomplete stream (0.914125ms)
+✔ Bedrock multi-creature roundtrip (123.603167ms)
+✔ Fabric multi-creature roundtrip (98.399375ms)
+✔ Paper multi-creature roundtrip (110.499958ms)
+✔ pose patches preserve non-animation data and reject invalid tracks (76.485459ms)
+✔ state driven Bedrock and Geyser clips and Paper rigid child groups (99.027792ms)
+✔ Bedrock manifests use distinct v4 IDs without crypto.randomUUID (22.387417ms)
+✔ Fabric JAR contains the mod entrypoints, embedded pack and named spawn eggs (74.303958ms)
+✔ separate ear and paw surfaces without moving pivots or touching neighbors (0.926375ms)
+✔ pack preview grounds real meshes in order without normalizing scale (35.82ms)
+✔ pack actions intersect Single presets, movement and authored triggers (0.513042ms)
+✔ pack reactions start together, keep individual tempo and wait for the last clip (12.452208ms)
+✔ a full pack keeps a steady frame while every creature walks (101.967167ms)
+✔ physical flight keeps block altitude independent of pack scale (9.073917ms)
+✔ pack camera refits a single model and a full lineup after zoom and resize (98.243417ms)
+✔ resize patches preserve the rig and propagate to every export (157.613542ms)
+✔ shared packs: empty lifecycle, validation, atomic conflict rollback and isolated export (56.868917ms)
+✔ seal generation: interrupted save, stale revision and reload after lost acknowledgement (7.66675ms)
+✔ generation commits after disconnect and preserves concurrent changes (48.333917ms)
+✔ flush leg contact survives full multi-axis loops without changing rest data (2.122792ms)
+✔ Paper presets split limbs even without custom clips and keep paws rigid (23.309417ms)
+✔ converting an old visual hop preserves limb tracks and unrelated settings (6.042042ms)
+✔ engine patches preserve the rig and reject invalid profiles and double hops (3.359959ms)
+✔ only explicit event hops lift a one-shot, even without a movement profile (1.055167ms)
+✔ event hops include named delays, pauses and preparation without repeating locomotion (0.221917ms)
+✔ timed root motion, holds and physical hop height stay independent of tempo (0.42275ms)
+✔ Java preserves the profile; Bedrock and Geyser select only supported channels (75.446791ms)
+✔ Behavior renders the movement profile, reaction choices and named dependencies (4.368ms)
+✔ hop-only movement, named rules and delayed steps survive AI patches (4.478333ms)
+✔ Geyser keeps one-based clip IDs, interruption states and the server clock (32.825625ms)
+✔ spatial modes round-trip through AI edits and never enter hop calculations (7.649334ms)
+✔ spatial exports keep one active navigator, independent flight/phase groups and synchronized loops (292.654625ms)
+✔ native combat resolves phase priorities, projectile assets, expiry and unsupported-only bands (68.666125ms)
+✔ passive Bedrock creatures acquire no targets and emit no combat goals or shots (15.461333ms)
+✔ movesets survive AI replies and Java export; invalid references fail closed (79.446917ms)
+✔ arena resolves interruptions, attack priority and projectile contact, not animation hits (1.198083ms)
+✔ zero recovery follows contact, even on a previous move’s recovery tick (0.297666ms)
+✔ arena releases invalid holds and matches Java recovery boundaries (0.455209ms)
+✔ plans and generation share physical capabilities, not output instructions (0.589542ms)
+✔ tree and family behavior round-trips through generation, editor and Java exports (113.077625ms)
+✔ new creatures have no sample mechanics or animated parts (14.492ms)
+✔ grilling allows a direct proposal but requires separate confirmation (0.703833ms)
+✔ interview repairs invalid plans once without relaxing validation (0.362792ms)
+✔ shared chats: first creature, isolation, duplicate claims, interruption, stale plan and edit race (94.811625ms)
+ℹ tests 47
+ℹ suites 0
+ℹ pass 47
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 2348.187708

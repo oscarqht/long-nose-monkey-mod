@@ -1,0 +1,19 @@
+
+> browser
+> tsx browser.ts
+
+▲ Next.js 16.5.2
+- Local:         http://127.0.0.1:34982
+- Network:       http://127.0.0.1:34982
+✓ Ready in 76ms
+✓ Running next.config took 7ms
+PASS shared pack actions, play/pause/resume, zoom, camera reset and Single selection
+PASS multi-image paste, draft preservation, removal, type, size and count limits
+PASS real Next route, fixture model fallback, image, SSE, non-stream refinement and history
+PASS animation patch, moving idle loop and held sit pose
+PASS rendered event takeoff, landing and grounded attack
+PASS camera orbit, zoom, reset, grid, lighting, playback and variants
+PASS OS themes on load, live changes, retained edits and no theme button
+PASS spatial profiles, return to walking, hover altitude and adult/baby collision display
+PASS saved rules and projectile links, phase remapping, narrow panels, flight and repeated attack cues
+PASS invalid output, retry, editing, isolation, collection, both themes and three downloads
