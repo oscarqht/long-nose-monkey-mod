@@ -456,7 +456,7 @@ export default function Studio() {
     <main>
       <header>
         <b className="logo">
-          <Boxes />
+          <img src="/creature-studio-icon.png" alt="" width={30} height={30} />
           Creature Studio
         </b>
         <select
