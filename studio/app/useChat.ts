@@ -100,6 +100,7 @@ export function useChat(
     text: string,
     images: string[],
     model: string,
+    previewForm: "adult" | "baby",
   ) {
     if (!active || lock.current || !revision) return false;
     const id = selected || uuidV4();
@@ -118,7 +119,7 @@ export function useChat(
           revision,
           action,
           model,
-          ...(action === "send" ? { text, images } : {}),
+          ...(action === "send" ? { text, images, previewForm } : {}),
         }),
       });
       const data = await res.json();

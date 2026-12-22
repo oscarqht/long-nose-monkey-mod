@@ -1,6 +1,7 @@
 "use client";
 import { useChat } from "./useChat";
 import type { Turn } from "../src/chat";
+import { missingModelForm } from "../src/grilling";
 import { uuidV4 } from "../src/uuid";
 import { useState, useRef, useEffect, useMemo } from "react";
 import type { ChatMessage } from "@bro-harness/core";
@@ -132,11 +133,14 @@ export default function Studio() {
     latest = chat.at(-1),
     interviewed = !!latest?.kind && !!revision && latest.revision === revision,
     intake = interviewed ? latest.questions : undefined,
+    needsForm =
+      !!list.length && !!latest?.proposal && missingModelForm(latest.proposal),
     canConfirm =
       interviewed &&
       latest.kind === "plan" &&
       !!latest.proposal &&
       !latest.blocked &&
+      !needsForm &&
       !draft.trim() &&
       !attachments.length,
     busy = !!progress || !!pending;
@@ -311,6 +315,7 @@ export default function Studio() {
           answer,
           images,
           model,
+          baby ? "baby" : "adult",
         )
       ) {
         if (!retryJob) {
@@ -760,6 +765,11 @@ export default function Studio() {
                     <p>
                       These mechanics need an engine extension. Send a revised
                       request to continue.
+                    </p>
+                  ) : interviewed && needsForm ? (
+                    <p>
+                      Send a new message specifying which model to edit: adult,
+                      baby, or both.
                     </p>
                   ) : interviewed ? (
                     <>

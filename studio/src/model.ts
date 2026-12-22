@@ -1,3 +1,4 @@
+import type { Proposal } from "./grilling";
 import { capabilityCatalog } from "./capabilities";
 import { engine, trigger, sampleTrack, visualMovementHop } from "./engine";
 import { z } from "zod";
@@ -378,10 +379,11 @@ export function pixels(c: Creature) {
 export async function generateReply(
   current: Creature,
   request: (correction?: { text: string; feedback: string }) => Promise<string>,
+  form?: Proposal["modelForm"],
 ) {
   const text = await request();
   try {
-    return parseReply(text, current);
+    return parseReply(text, current, form);
   } catch (error) {
     let reason: string;
     if (error instanceof SyntaxError) reason = "Malformed JSON";
@@ -392,7 +394,7 @@ export async function generateReply(
         .join("; ");
     else throw error;
     const feedback = `Correct your previous reply: ${reason}. Preserve the requested design and reply format. Return the complete corrected JSON only.`;
-    return parseReply(await request({ text, feedback }), current);
+    return parseReply(await request({ text, feedback }), current, form);
   }
 }
 
@@ -417,9 +419,37 @@ function preserveDisabledGoals(
   };
 }
 
-export function parseReply(text: string, current: Creature | string) {
+export function parseReply(
+  text: string,
+  current: Creature | string,
+  form?: Proposal["modelForm"],
+) {
   const input = JSON.parse(text.trim().replace(/^```(?:json)?\s*|```$/g, ""));
   const message = z.string().min(1).max(600);
+  // The confirmed plan, never the provider reply, selects the writable arrays.
+  if (typeof current !== "string" && form && form !== "shared") {
+    const models = z.strictObject({
+      message,
+      parts: modelParts,
+      babyParts: modelParts,
+    });
+    const schema =
+      form === "adult"
+        ? models.omit({ babyParts: true })
+        : form === "baby"
+          ? models.omit({ parts: true })
+          : models;
+    const { message: reply, ...patch } = schema.parse(input);
+    return {
+      message: reply,
+      // Materialize a linked baby's pre-edit geometry before replacing the adult.
+      creature: creature.parse({
+        ...current,
+        babyParts: current.babyParts ?? current.parts,
+        ...patch,
+      }),
+    };
+  }
   if (typeof current !== "string" && input?.resize !== undefined) {
     const positive = z.number().positive();
     const { resize } = z
@@ -470,6 +500,8 @@ export function parseReply(text: string, current: Creature | string) {
     };
   }
   const result = z.strictObject({ message, creature }).parse(input);
+  // Whole-creature edits must not regenerate a custom baby or break legacy linking.
+  if (form === "shared") delete result.creature.babyParts;
   const previous = typeof current === "string" ? { id: current } : current;
   return {
     message: result.message,

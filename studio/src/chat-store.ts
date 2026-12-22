@@ -20,6 +20,7 @@ export const submission = scope
     version: z.int().nonnegative(),
     revision: z.uuid(),
     action: z.enum(["send", "confirm", "retry"]),
+    previewForm: z.enum(["adult", "baby"]).optional(),
     text: z.string().max(64000).default(""),
     images: z
       .array(
@@ -161,6 +162,7 @@ export function accept(input: z.infer<typeof submission>) {
         timestamp: started,
         text: generate ? confirmation : text,
         images: generate ? [] : images,
+        ...(!generate && input.previewForm && { previewForm: input.previewForm }),
       });
     }
     const review = turns.at(-2);
@@ -171,6 +173,7 @@ export function accept(input: z.infer<typeof submission>) {
         !hasConfirmation(
           turns.slice(-2).map((t) => ({ role: t.role, content: t.text })),
           review.proposal,
+          !!creatureId,
         ))
     )
       throw new ChatConflict("Review and confirm a current plan first.");
