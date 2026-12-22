@@ -43,6 +43,7 @@ import {
   dimensions,
   collision,
   blankCreature,
+  options,
   creature,
   sample,
   pack,
@@ -104,6 +105,58 @@ creatures[0].animations = [
   },
 ];
 const json = (x: Uint8Array) => JSON.parse(strFromU8(x));
+
+test("cookie taming survives AI replies and all exports independently of luring and breeding", () => {
+  const base = { ...blankCreature(), id: "wrinkler", name: "Wrinkler" };
+  for (const tame of ["cookie", "golden_carrot", "cooked_salmon", "honey_bottle", "wheat", "bone", "none"]) {
+    assert.ok(options.tame.includes(tame));
+    assert.equal(creature.parse({ ...base, tame }).tame, tame);
+  }
+  for (const tame of ["not_a_food", "minecraft:cookie", "air", ""]) {
+    assert.ok(!creature.safeParse({ ...base, tame }).success);
+  }
+  assert.ok(!creature.safeParse({ ...base, breed: "cookie" }).success);
+  for (const prompt of [grilling, animationPrompt])
+    assert.match(prompt, /"tame":"cookie"/);
+  const engine = {
+    rules: [{ when: "player_holds", item: "cocoa_beans", action: "approach" }],
+    behavior: { followOwner: true },
+  };
+  const mob = parseReply(
+    JSON.stringify({
+      message: "Tame with cookies",
+      creature: { ...base, tame: "cookie", engine },
+    }),
+    base,
+  ).creature;
+  const jar = unzipSync(
+    fabricJar(readFileSync("public/Fabric-loader.jar"), [mob]),
+  );
+  assert.deepEqual(
+    json(jar["com/longnosemonkey/taming-items.json"]),
+    options.tame,
+  );
+  const paper = unzipSync(bundle("Paper", [mob]));
+  assert.ok(paper["studio-geyser.zip"]);
+  for (const spec of [jar["studio/creatures.json"], paper["creatures.json"]]) {
+    const [saved] = json(spec).creatures;
+    assert.equal(saved.tame, "cookie");
+    assert.deepEqual(saved.engine.rules, engine.rules);
+    assert.equal(saved.engine.behavior.followOwner, true);
+  }
+  const addon = unzipSync(bundle("Bedrock", [mob]));
+  const bp = unzipSync(addon["Woodland-BP.mcpack"]);
+  const entity = json(bp["entities/wrinkler.json"])["minecraft:entity"];
+  const groups = entity.component_groups;
+  assert.deepEqual(groups["studio:wild"]["minecraft:tameable"].tame_items, [
+    "minecraft:cookie",
+  ]);
+  assert.deepEqual(entity.components["minecraft:behavior.tempt"].items, [
+    "minecraft:cocoa_beans",
+  ]);
+  assert.ok(groups["studio:tamed"]["minecraft:behavior.follow_owner"]);
+});
+
 test("reject duplicate IDs, broken hierarchy, executable fields and invalid bounds", () => {
   const a = sample();
   for (const value of [

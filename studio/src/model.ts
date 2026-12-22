@@ -2,6 +2,7 @@ import type { Proposal } from "./grilling";
 import { capabilityCatalog } from "./capabilities";
 import { engine, trigger, sampleTrack, visualMovementHop } from "./engine";
 import { z } from "zod";
+import tamingItems from "./taming-items.json";
 const num = (a: number, b: number) => z.number().min(a).max(b);
 const vec = (v: z.ZodNumber) => z.tuple([v, v, v]);
 const id = z.string().regex(/^[a-z][a-z0-9_]{0,30}$/);
@@ -17,7 +18,7 @@ export const food = [
 export const options = {
   temperament: ["Passive", "Neutral", "Hostile"],
   habitat: ["forest", "plains", "jungle", "river", "ocean", "manual"],
-  tame: food,
+  tame: tamingItems,
   breed: food,
   drop: [
     "none",
@@ -131,7 +132,7 @@ export const creature = z
     height: num(...ranges.height),
     tempo: num(...ranges.tempo),
     swing: num(...ranges.swing),
-    tame: z.enum(food),
+    tame: z.enum(options.tame),
     breed: z.enum(food),
     drop: z.enum(options.drop),
     temperament: z.enum(options.temperament),

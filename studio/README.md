@@ -106,6 +106,8 @@ Other sections: `physics.fallDamage`, `behavior.followOwner`, `behavior.wander`,
 
 ### Advanced behavior and combat
 
+**Behavior → Taming item** supports all 40 foods from Minecraft 26.3’s A Balanced Diet, plus cake, wheat and bone. Choose `none` to disable taming. Use `cookie` to tame by feeding cookies. A held-item lure and **Follow owner** are separate settings; breeding choices are unchanged. The editor, chat and Java loaders share [one item catalog](src/taming-items.json). Re-export Fabric mods or update the separate Fabric/Paper loader before using newly supported items.
+
 Open **Behavior → Advanced behavior**. In a v1 definition, these four optional fields live under `engine`. Values are data, not executable scripts.
 
 - **Personality** (`personality`): sliders store fractions from 0 to 1. Curiosity and sociability attract the creature to players and its own species. Aggression and territoriality set wild attack ranges around the creature and its home. Courage controls retreat, loyalty affects follow distance and owner defense, and playfulness adds bursts of movement. Rules override these defaults.
