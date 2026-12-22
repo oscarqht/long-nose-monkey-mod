@@ -1,0 +1,108 @@
+Creature Studio final verification (Node v26.15.1)
+
+
+> test
+> tsx --test test.ts
+
+(node:58659) [THREE_CJS_DEPRECATED] DeprecationWarning: `require("three")` is deprecated and will be removed.
+Replace `const THREE = require("three")` with `import * as THREE from "three"`.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+✔ reject duplicate IDs, broken hierarchy, executable fields and invalid bounds (4.706208ms)
+✔ correct an out-of-bounds tall creature without relaxing validation (2.991583ms)
+✔ failed correction preserves the last creature and never retries transport errors (1ms)
+✔ split UTF8 and incomplete stream (1.216ms)
+✔ custom baby geometry keeps identity, legacy fallback and age-selected exports (157.425334ms)
+✔ Bedrock multi-creature roundtrip (103.554084ms)
+✔ Fabric multi-creature roundtrip (64.430917ms)
+✔ Paper multi-creature roundtrip (80.528334ms)
+✔ pose patches preserve non-animation data and reject invalid tracks (71.733958ms)
+✔ state driven Bedrock and Geyser clips and Paper rigid child groups (96.76575ms)
+✔ Bedrock manifests use distinct v4 IDs without crypto.randomUUID (14.347042ms)
+✔ Fabric JAR contains the mod entrypoints, embedded pack and named spawn eggs (70.415542ms)
+✔ separate ear and paw surfaces without moving pivots or touching neighbors (0.465541ms)
+✔ pack preview grounds custom and default babies beside their adults at scale (38.818ms)
+✔ pack actions intersect Single presets, movement and authored triggers (0.482583ms)
+✔ pack reactions start together, keep individual tempo and wait for the last clip (18.488375ms)
+✔ a full pack keeps a steady frame while every creature walks (201.374041ms)
+✔ physical flight keeps block altitude independent of pack scale (18.842791ms)
+✔ pack camera refits a single model and a full lineup after zoom and resize (201.390291ms)
+✔ resize patches preserve the rig and propagate to every export (144.09275ms)
+✔ shared packs: empty lifecycle, validation, atomic conflict rollback and isolated export (57.994125ms)
+✔ seal generation: interrupted save, stale revision and reload after lost acknowledgement (7.335208ms)
+✔ chat keeps the original baby when making only adult monkey eyes rectangular (42.046834ms)
+✔ confirmed model patches isolate both directions and reject out-of-scope fields (2.96075ms)
+✔ generation commits after disconnect and preserves concurrent changes (30.291875ms)
+✔ flush leg contact survives full multi-axis loops without changing rest data (2.29875ms)
+✔ Paper presets split limbs even without custom clips and keep paws rigid (21.877417ms)
+✔ converting an old visual hop preserves limb tracks and unrelated settings (6.151625ms)
+✔ engine patches preserve the rig and reject invalid profiles and double hops (3.012917ms)
+✔ only explicit event hops lift a one-shot, even without a movement profile (1.085875ms)
+✔ event hops include named delays, pauses and preparation without repeating locomotion (0.198542ms)
+✔ timed root motion, holds and physical hop height stay independent of tempo (0.365209ms)
+✔ Java preserves the profile; Bedrock and Geyser select only supported channels (79.536083ms)
+✔ Behavior renders the movement profile, reaction choices and named dependencies (3.7985ms)
+✔ hop-only movement, named rules and delayed steps survive AI patches (2.788333ms)
+✔ Geyser keeps one-based clip IDs, interruption states and the server clock (38.490166ms)
+✔ spatial modes round-trip through AI edits and never enter hop calculations (7.263041ms)
+✔ spatial exports keep one active navigator, independent flight/phase groups and synchronized loops (291.761292ms)
+✔ native combat resolves phase priorities, projectile assets, expiry and unsupported-only bands (72.758ms)
+✔ passive Bedrock creatures acquire no targets and emit no combat goals or shots (16.506ms)
+✔ movesets survive AI replies and Java export; invalid references fail closed (88.149458ms)
+✔ arena resolves interruptions, attack priority and projectile contact, not animation hits (1.230333ms)
+✔ zero recovery follows contact, even on a previous move’s recovery tick (0.360084ms)
+✔ arena releases invalid holds and matches Java recovery boundaries (0.499416ms)
+✔ plans and generation share physical capabilities, not output instructions (0.489333ms)
+✔ tree and family behavior round-trips through generation, editor and Java exports (113.312583ms)
+✔ new creatures have no sample mechanics or animated parts (14.332208ms)
+✔ grilling allows a direct proposal but requires separate confirmation (0.74275ms)
+✔ interview repairs invalid plans once without relaxing validation (0.373916ms)
+✔ shared chats: first creature, isolation, duplicate claims, interruption, stale plan and edit race (19.621917ms)
+ℹ tests 50
+ℹ suites 0
+ℹ pass 50
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 2630.407125
+
+> build
+> next build --webpack
+
+[1m[38;2;173;127;168m▲ Next.js 16.5.2[39m[22m (webpack)
+[32m[1m✓[22m[39m Running next.config took 8ms
+
+[37m[1m [22m[39m Creating an optimized production build ...
+[32m[1m✓[22m[39m Compiled successfully in 5.1s
+[37m[1m [22m[39m Running TypeScript ...
+[37m[1m [22m[39m Finished TypeScript in 450ms ...
+[37m[1m [22m[39m Collecting page data using 7 workers ...
+[37m[1m [22m[39m Generating static pages using 7 workers (0/6) ...
+[37m[1m [22m[39m Generating static pages using 7 workers (1/6) 
+[37m[1m [22m[39m Generating static pages using 7 workers (2/6) 
+[37m[1m [22m[39m Generating static pages using 7 workers (4/6) 
+[32m[1m✓[22m[39m Generating static pages using 7 workers (6/6) in 698ms
+[37m[1m [22m[39m Finalizing page optimization ...
+[37m[1m [22m[39m Collecting build traces ...
+
+[4mRoute (app)[24m
+┌ ○ /
+├ ○ /_not-found
+├ ƒ /api/chats
+├ ƒ /api/generate
+└ ƒ /api/packs
+
+
+○  (Static)   prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+
+> check
+> tsc --noEmit
+
+
+Exit codes: tests=0 build=0 typecheck=0
+
+Browser verification against the Next.js prerender and asset files (intercepted requests, no live Preview server):
+Chromium 159.0.8154.6 | 1200px: {"title":"Creature Studio • Minecraft pack editor","label":"Creature Studio","alt":"","linkCount":1,"sameAsset":true,"mime":"image/png","status":200,"declaredSize":"64x64","assetSize":[64,64],"headerSize":[30,30],"inViewport":true}
+Chromium 159.0.8154.6 | 375px: {"title":"Creature Studio • Minecraft pack editor","label":"Creature Studio","alt":"","linkCount":1,"sameAsset":true,"mime":"image/png","status":200,"declaredSize":"64x64","assetSize":[64,64],"headerSize":[30,30],"inViewport":true}
