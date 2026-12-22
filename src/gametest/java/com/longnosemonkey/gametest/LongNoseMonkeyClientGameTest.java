@@ -115,12 +115,47 @@ public class LongNoseMonkeyClientGameTest implements FabricClientGameTest {
 		context.getInput().resizeWindow(1280, 720);
 		context.runOnClient(mc -> mc.options.fov().set(45));
 
+		if (System.getenv("STUDIO_BABY_TEST") != null) {
+			this.checkStudioBaby(context);
+			this.writeReport();
+			if (this.failures > 0) throw new AssertionError("Studio age model check failed");
+			return;
+		}
+
 		this.flatWorldTests(context);
 		this.naturalSpawnTests(context);
 
 		this.writeReport();
 		if (this.failures > 0) {
 			throw new AssertionError(this.failures + " Long-Nose Monkey check(s) failed, see longnosemonkey-test-report.txt");
+		}
+	}
+
+	private void checkStudioBaby(ClientGameTestContext context) {
+		var entry = StudioMob.TYPES.entrySet().stream().filter(x -> x.getValue().babyParts() != null)
+			.findFirst().orElseThrow(() -> new AssertionError("Missing custom baby fixture"));
+		try (var world = context.worldBuilder().create()) {
+			var server = world.getServer();
+			var child = server.computeOnServer(s -> {
+				var level = s.overworld();
+				var parent = entry.getKey().create(level, EntitySpawnReason.COMMAND);
+				var baby = (StudioMob) parent.getBreedOffspring(level, parent);
+				baby.setBaby(true);
+				baby.setNoAi(true);
+				baby.snapTo(player(s).position().add(2, 0, 0));
+				level.addFreshEntity(baby);
+				return baby;
+			});
+			int id = child.getId();
+			context.waitTicks(15);
+			this.check(context.computeOnClient(mc -> mc.level.getEntity(id) instanceof StudioMob mob
+				&& com.longnosemonkey.client.StudioPoseCheck.renders(mc, mob, entry.getValue(), true)),
+				"Studio: same-species newborn submits authored baby model");
+			server.runOnServer(s -> child.setAge(-2));
+			context.waitTicks(15);
+			this.check(context.computeOnClient(mc -> mc.level.getEntity(id) instanceof StudioMob mob
+				&& com.longnosemonkey.client.StudioPoseCheck.renders(mc, mob, entry.getValue(), false)),
+				"Studio: the same entity submits its adult model after maturity");
 		}
 	}
 

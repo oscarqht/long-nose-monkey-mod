@@ -1,6 +1,6 @@
 package com.longnosemonkey.paper;
 
-import com.longnosemonkey.CreatureEngine.State;
+import com.longnosemonkey.paper.StudioService.ViewState;
 import org.geysermc.geyser.api.GeyserApi;
 import org.geysermc.geyser.api.entity.property.type.GeyserIntEntityProperty;
 import org.geysermc.geyser.api.entity.type.GeyserEntity;
@@ -20,8 +20,12 @@ import org.bukkit.plugin.java.JavaPlugin;
 final class StudioGeyser {
     private record Properties(GeyserIntEntityProperty action, GeyserIntEntityProperty sequence,
                               GeyserIntEntityProperty elapsed, GeyserIntEntityProperty movement,
-                              GeyserIntEntityProperty phase, GeyserIntEntityProperty airborne) {
-        void apply(GeyserEntity entity, State s) {
+                              GeyserIntEntityProperty phase, GeyserIntEntityProperty airborne,
+                              GeyserIntEntityProperty baby) {
+        void apply(GeyserEntity entity, ViewState state) {
+            if (state == null) return;
+            entity.updateProperty(baby, state.baby() ? 1 : 0);
+            var s = state.playback();
             if (s == null) return;
             entity.updateProperty(action, s.action());
             entity.updateProperty(sequence, s.sequence());
@@ -33,7 +37,7 @@ final class StudioGeyser {
     }
 
     @SuppressWarnings("removal") // Geyser runs asynchronous entity lookups on the viewer's session thread.
-    static StudioService.Publisher register(JavaPlugin plugin, Set<String> ids, Map<UUID,String> species, Map<UUID,State> states) {
+    static StudioService.Publisher register(JavaPlugin plugin, Set<String> ids, Map<UUID,String> species, Map<UUID,ViewState> states) {
         var bus = GeyserApi.api().eventBus();
         var registrar = EventRegistrar.of(plugin);
         var defs = new ConcurrentHashMap<String, CustomEntityDefinition>();
@@ -46,7 +50,8 @@ final class StudioGeyser {
                 event.registerIntegerProperty(type, Identifier.of("studio", "action_ticks"), 0, 2400, 0),
                 event.registerIntegerProperty(type, Identifier.of("studio", "movement_state"), 0, 7, 0),
                 event.registerIntegerProperty(type, Identifier.of("studio", "health_phase"), 0, 4, 0),
-                event.registerIntegerProperty(type, Identifier.of("studio", "airborne"), 0, 1, 0)));
+                event.registerIntegerProperty(type, Identifier.of("studio", "airborne"), 0, 1, 0),
+                event.registerIntegerProperty(type, Identifier.of("studio", "baby_model"), 0, 1, 0)));
         }));
         bus.subscribe(registrar, GeyserDefineEntitiesEvent.class, event -> ids.forEach(id -> {
             var def = CustomEntityDefinition.of(Identifier.of("studio", id));

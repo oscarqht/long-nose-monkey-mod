@@ -250,6 +250,106 @@ async function run() {
       if (await fetch(url).catch(() => false)) break;
       await pause(200);
     }
+    const babyDir = process.env.STUDIO_BABY_MODELS;
+    if (babyDir) {
+      const viewport = { width: 1440, height: 900 };
+      const ctx = await browser.newContext({
+        viewport,
+        recordVideo: { dir: "../build/recordings", size: viewport },
+      });
+      const page = await ctx.newPage();
+      const video = page.video()!;
+      const click = (name: string) =>
+        page.getByRole("button", { name, exact: true }).click();
+      const form = page.getByRole("group", { name: "Model form" });
+      const selectForm = (name: string) =>
+        form.getByRole("button", { name, exact: true }).click();
+      const part = page.getByLabel("Body part");
+      const size = (axis: string) =>
+        page
+          .locator(".properties div")
+          .filter({
+            has: page.getByRole("heading", {
+              name: "Size · pixels",
+              exact: true,
+            }),
+          })
+          .filter({
+            has: page.getByRole("spinbutton", { name: axis, exact: true }),
+          })
+          .last()
+          .getByRole("spinbutton", { name: axis, exact: true });
+      const saved = () => page.getByText("Saved · Shared").waitFor();
+      const shot = async (name: string) => {
+        await page.locator(".scene canvas").waitFor();
+        await pause(750);
+        await page.screenshot({ path: `${babyDir}/${name}.png` });
+      };
+      async function change(axis: string, value: string) {
+        await size(axis).fill(value);
+        await size(axis).press("Tab");
+        assert.equal(await size(axis).inputValue(), value);
+      }
+      try {
+        await page.goto(url);
+        await saved();
+        await click("Parts");
+        await part.selectOption("left_eye");
+        assert.equal(await size("Y").inputValue(), "4");
+        await shot("adult");
+        await selectForm("Baby");
+        await page.getByText("Default baby", { exact: false }).waitFor();
+        await shot("default-baby");
+        await click("Pack");
+        const lineup = page.locator(".packView canvas");
+        const defaultLineup = await lineup.screenshot();
+        await click("Single");
+        await click("Copy adult parts to baby");
+        await change("X", "8");
+        await change("Y", "7");
+        await change("Z", "11");
+        for (const eye of ["left_eye", "right_eye"]) {
+          await part.selectOption(eye);
+          await change("X", "5");
+          await change("Y", "7");
+        }
+        await part.selectOption("left_eye");
+        await shot("custom-baby");
+        await selectForm("Adult");
+        assert.equal(await size("X").inputValue(), "11");
+        await part.selectOption("left_eye");
+        assert.equal(await size("Y").inputValue(), "4");
+        await click("Basics");
+        const health = page.getByLabel("Health", { exact: true });
+        await health.fill("29");
+        await health.press("Tab");
+        await saved();
+        await page.reload();
+        await saved();
+        assert.equal(await health.inputValue(), "29");
+        await click("Parts");
+        await selectForm("Baby");
+        assert.equal(await size("X").inputValue(), "8");
+        await part.selectOption("left_eye");
+        assert.equal(await size("Y").inputValue(), "7");
+        await page.getByText("Custom baby model", { exact: false }).waitFor();
+        await click("Pack");
+        await page.getByText("Adult / baby height", { exact: true }).waitFor();
+        assert.equal(await page.locator(".lineup button").count(), 3);
+        assert.ok(!defaultLineup.equals(await lineup.screenshot()));
+        await shot("pack-side-by-side");
+        console.log(
+          "PASS Pack view renders the reopened baby beside its adult",
+        );
+        console.log(
+          "PASS adult and default baby, independent baby geometry, unrelated health edit, shared save and reopen",
+        );
+      } finally {
+        await ctx.close();
+        await video.saveAs(`${babyDir}/studio-flow.webm`);
+      }
+      return;
+    }
     if (reopenDir) {
       const viewport = { width: 1440, height: 960 };
       const open = async (name: string) => {

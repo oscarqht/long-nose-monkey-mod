@@ -6,8 +6,16 @@ import {
   reaction,
   sampleTrack,
 } from "./engine";
-import { Creature, pixels, sampleHop, surfaceOffsets } from "./model";
+import {
+  Creature,
+  modelForAge,
+  pixels,
+  sampleHop,
+  surfaceOffsets,
+} from "./model";
 import { rig } from "./rig";
+
+export const BABY_PREVIEW_SCALE = 0.55;
 
 export function previewMovement(c: Creature) {
   const movement = c.engine?.movement;
@@ -244,11 +252,16 @@ export function groundShadow() {
 export function packLineup(creatures: Creature[]) {
   const group = new T.Group();
   const bounds = new T.Box3();
-  const slots = creatures.map((c) => {
+  const slots = creatures.flatMap((creature) => [
+    makeSlot(creature, false),
+    makeSlot(modelForAge(creature, true), true),
+  ]);
+  function makeSlot(c: Creature, baby: boolean) {
     const model = creatureModel(c);
     const { root } = model;
-    // One shared block is 16 pixels. Only the model's own scale applies.
-    root.scale.setScalar(c.scale ?? 1);
+    const baseScale = c.scale ?? 1;
+    // One shared block is 16 pixels; preserve both creature scale and age scale.
+    root.scale.setScalar(baseScale * (baby ? BABY_PREVIEW_SCALE : 1));
     const rest = new T.Box3().setFromObject(root);
     const span = rest.getSize(new T.Vector3());
     const center = rest.getCenter(new T.Vector3());
@@ -258,15 +271,27 @@ export function packLineup(creatures: Creature[]) {
     shadow.position.y = 0.001 * span.y;
     shadow.scale.set(span.x / 2, span.z / 2, 1);
     group.add(root, shadow);
-    return { c, model, rest, range: rest.clone(), origin, center, gap, shadow };
-  });
+    return {
+      c,
+      baby,
+      baseScale,
+      model,
+      rest,
+      range: rest.clone(),
+      origin,
+      center,
+      gap,
+      shadow,
+    };
+  }
 
   // Keep the feet and shadow anchored to the resting model, even mid-jump.
   function layout() {
     bounds.makeEmpty();
     let cursor = 0;
-    for (const [i, { origin, range, gap }] of slots.entries()) {
-      if (i) cursor += Math.max(slots[i - 1].gap, gap);
+    for (const [i, { baby, origin, range, gap }] of slots.entries()) {
+      // Leave extra space between pairs.
+      if (i) cursor += Math.max(slots[i - 1].gap, gap) * (baby ? 1 : 1.8);
       origin.x = cursor - range.min.x;
       cursor = origin.x + range.max.x;
     }
@@ -284,14 +309,19 @@ export function packLineup(creatures: Creature[]) {
   function animate(mode: string, elapsed: number) {
     let changed = previous !== mode,
       finished = true;
-    for (const { c, model, range, rest, gap } of slots) {
+    for (const { c, baseScale, model, range, rest, gap } of slots) {
       const { root } = model;
       // Reserve a cycle up front so a swinging limb doesn't shuffle the row.
       // Check actual frames too: timed keys and physical hops can fall between samples.
       function sample(time: number) {
         const active = model.pose(mode, time);
         const pose = active ?? model.pose("Idle", time)!;
-        root.position.set(0, (pose.lift + pose.height) * root.scale.y, 0);
+        // Physical movement stays in blocks; only the model's motion is age-scaled.
+        root.position.set(
+          0,
+          pose.lift * baseScale + pose.height * root.scale.y,
+          0,
+        );
         box.setFromObject(root);
         if (!range.containsBox(box)) {
           // A little slack prevents subpixel changes from continually refitting the camera.

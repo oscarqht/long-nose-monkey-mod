@@ -75,7 +75,8 @@ final class StudioRenderer extends AgeableMobRenderer<StudioMob, StudioRenderer.
         final CreatureRig rig;
         private record Binding(Part part, ModelPart node, Track track) {}
         private final Map<Clip, Binding[]> bindings = new IdentityHashMap<>();
-        Model(Spec s, boolean baby) { this(s, baby, new CreatureRig(s)); }
+        Model(Spec s, boolean baby) { this(baby, s.modelForAge(baby)); }
+        private Model(boolean baby, Spec model) { this(model, baby, new CreatureRig(model)); }
         private Model(Spec s, boolean baby, CreatureRig rig) {
             super(bake(s, baby, rig));
             this.rig = rig;

@@ -11,7 +11,13 @@ public record CreaturePack(int version, List<Spec> creatures) {
     public record Part(String id, String parent, float[] at, int[] size, int color, String motion) { }
     public record Spec(String id, String name, List<Part> parts, int health, float speed, float width,
                        float height, float tempo, float swing, String tame, String breed, String drop,
-                       String temperament, String habitat, List<Clip> animations, Float scale, CreatureEngine engine) {
+                       String temperament, String habitat, List<Clip> animations, Float scale, CreatureEngine engine, List<Part> babyParts) {
+        // Rendering only: the gameplay spec remains attached to the original creature.
+        public Spec modelForAge(boolean baby) {
+            if (!baby || babyParts == null) return this;
+            return new Spec(id, name, babyParts, health, speed, width, height, tempo, swing,
+                tame, breed, drop, temperament, habitat, animations, scale, engine, null);
+        }
         public boolean spawnsInWater() {
             return engine.aquatic() && (engine.movement().type().equals("swim") || habitat.equals("river") || habitat.equals("ocean"));
         }
@@ -140,6 +146,20 @@ public record CreaturePack(int version, List<Spec> creatures) {
         }
     }
 
+    private static Set<String> validateParts(List<Part> parts) {
+        check(!parts.isEmpty() && parts.size() <= 48);
+        var seen = new HashSet<String>();
+        for (Part p : parts) {
+            check(seen.isEmpty() ? p.parent == null : seen.contains(p.parent));
+            check(p.id.matches("[a-z][a-z0-9_]{0,30}") && seen.add(p.id));
+            check(p.color >= 0 && p.color < 6 && p.at.length == 3 && p.size.length == 3);
+            check(Set.of("head","wing","leg","tail","fixed").contains(p.motion));
+            for (float x : p.at) check(Math.abs(x) <= 48);
+            for (int d : p.size) check(d >= 1 && d <= 24);
+        }
+        return seen;
+    }
+
     public static List<Spec> load(Path path) {
         if (!Files.exists(path)) return List.of();
         try {
@@ -164,16 +184,8 @@ public record CreaturePack(int version, List<Spec> creatures) {
                 check(Set.of("none","feather","leather","emerald","bone","string","glowstone_dust").contains(s.drop));
                 check(Set.of("Neutral","Passive","Hostile").contains(s.temperament));
                 check(Set.of("forest","plains","jungle","river","ocean","manual").contains(s.habitat));
-                check(!s.parts.isEmpty() && s.parts.size() <= 48);
-                var seen = new HashSet<String>();
-                for (Part p : s.parts) {
-                    check(seen.isEmpty() ? p.parent == null : seen.contains(p.parent));
-                    check(p.id.matches("[a-z][a-z0-9_]{0,30}") && seen.add(p.id));
-                    check(p.color >= 0 && p.color < 6 && p.at.length == 3 && p.size.length == 3);
-                    check(Set.of("head","wing","leg","tail","fixed").contains(p.motion));
-                    for (float x : p.at) check(Math.abs(x) <= 48);
-                    for (int d : p.size) check(d >= 1 && d <= 24);
-                }
+                var seen = validateParts(s.parts);
+                if (s.babyParts != null) validateParts(s.babyParts);
                 Set<String> triggers = new HashSet<>();
                 check(s.animations.size() <= 32);
                 for (Clip clip : s.animations) {
