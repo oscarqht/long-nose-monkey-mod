@@ -10,6 +10,8 @@ npm run dev
 
 Open the local address Next prints. For production use `npm run build` then `npm start` on a trusted host. Use HTTPS outside localhost. The Node route is required; static hosting is insufficient. Restrict access to trusted users and avoid logging request bodies at proxies.
 
+The chat uses the paired `@bro-harness/core` and `@bro-harness/react` archives in `vendor/`. When updating, use both outputs from the same `bro-harness` `npm run test:packed` run as Bro and update the npm lockfile. Studio owns the interview, explicit plan confirmation and server save; the chat component only displays turns and sends drafts.
+
 ## Create a pack
 
 Start with Mosswing, Ember Fox and Frostfin. Select a creature or use **+** for a new starter. Chat replaces only the selected entry. Try “Turn this into a purple forest glider with a forked tail” then “Give it 32 health and make it tameable with apples.” Shift+Enter inserts a newline. New chat clears that creature’s messages, not the model. Duplicate before experimenting. Removing a creature or deleting a pack asks for confirmation.

@@ -235,6 +235,10 @@ async function run() {
       console.error(e.message);
     });
     page.setDefaultTimeout(9000);
+    const prompt = page.getByRole("textbox", {
+      name: "Describe your creature…",
+    });
+    const transcript = page.getByRole("log", { name: "Conversation" });
     const shot = async (name: string) => {
         await pause(450);
         await page.screenshot({
@@ -245,7 +249,7 @@ async function run() {
       click = (x: string) =>
         page.getByRole("button", { name: x, exact: true }).click(),
       send = async (text: string) => {
-        await page.locator("textarea").fill(text);
+        await prompt.fill(text);
         await pause(480);
         const before = calls;
         await title("Send");
@@ -253,10 +257,18 @@ async function run() {
           name: "Creature design choices",
         });
         await form.waitFor();
+        await page.waitForFunction(() => {
+          const log = document.querySelector('article [role="log"]');
+          const first = log?.querySelector("legend");
+          if (!log || !first) return false;
+          const { top, bottom } = log.getBoundingClientRect();
+          const question = first.getBoundingClientRect();
+          return question.top >= top && question.bottom <= bottom;
+        });
         const submit = form.getByRole("button", { name: "Submit answers" });
         assert.ok(await submit.isDisabled());
         assert.equal(await form.locator(":checked").count(), 0);
-        assert.ok(await page.locator("textarea").isHidden());
+        assert.ok(await prompt.isHidden());
         const glide = form.getByLabel("Glide between wingbeats");
         await glide.check();
         await click("Use suggestions for remaining");
@@ -288,10 +300,8 @@ async function run() {
             0,
           );
           assert.equal(calls, 0);
-          await page
-            .locator("textarea")
-            .fill("Just use physical flight instead");
-          await title("Send");
+          await prompt.fill("Just use physical flight instead");
+          await prompt.press("Enter");
         }
         await page.getByRole("button", { name: "Confirm plan" }).waitFor();
         await page
@@ -299,11 +309,18 @@ async function run() {
           .last()
           .waitFor();
         assert.equal(
-          await page.locator("article .user").last().textContent(),
+          await transcript
+            .locator('[data-quotable-role="user"]')
+            .last()
+            .textContent(),
           !before
             ? "Just use physical flight instead"
             : `Q1: Glide between wingbeats\nQ2: ${before === 1 ? "Follow friendly players" : "Stay friendly"}`,
         );
+        const confirm = page.getByRole("button", { name: "Confirm plan" });
+        await prompt.fill("Not yet");
+        assert.ok(await confirm.isDisabled());
+        await prompt.fill("");
         assert.equal(calls, before);
         await click("Confirm plan");
       };
@@ -389,7 +406,6 @@ async function run() {
     assert.equal(await page.getByLabel("Endpoint").count(), 0);
     await shot("settings");
     await click("Done");
-    const prompt = page.locator("textarea");
     const pasteImages = (types: string[], size = 1) =>
       prompt.evaluate(
         (box, { types, size }) => {
@@ -405,10 +421,23 @@ async function run() {
         },
         { types, size },
       );
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await prompt.fill("a".repeat(700));
+    assert.ok(await transcript.evaluate((el) => el.clientHeight >= 95));
+    await click("Add a curious idle head tilt");
+    assert.equal(await prompt.textContent(), "Add a curious idle head tilt");
+    await prompt.press("End");
+    await prompt.press("Shift+Enter");
+    await page.keyboard.insertText("Second line");
+    assert.match(await prompt.innerText(), /head tilt\n+Second line/);
+    assert.equal(await transcript.locator("[data-message-id]").count(), 0);
+    await title("New chat");
+    await prompt.press("ControlOrMeta+z");
+    assert.ok(!(await prompt.innerText()).includes("Second line"));
     await prompt.fill("Keep this draft");
     await pasteImages(["image/jpeg", "image/webp"]);
     await click("2 images ×");
-    assert.equal(await prompt.inputValue(), "Keep this draft");
+    assert.equal(await prompt.textContent(), "Keep this draft");
     for (const [type, size] of [
       ["image/gif", 1],
       ["image/png", 8388609],
@@ -447,6 +476,7 @@ async function run() {
     });
     await page.getByText("2 images ×", { exact: true }).waitFor();
     await send("Design a lilac forest dragon called Moonwing.");
+    await page.setViewportSize(viewport);
     await page.getByText(/Shaping/).waitFor();
     await shot("progress");
     await page.getByRole("heading", { name: "Moonwing" }).waitFor();
@@ -574,8 +604,8 @@ async function run() {
     assert.equal(await page.locator("h1").innerText(), "Moonwing");
     await click("Confirm plan");
     await page.locator("article [role=alert]").waitFor({ state: "hidden" });
-    await page
-      .locator("article .assistant")
+    await transcript
+      .locator('[data-quotable-role="assistant"]')
       .last()
       .filter({ hasText: /Widened/ })
       .waitFor();
@@ -697,6 +727,13 @@ async function run() {
     await page.keyboard.press("Tab");
     assert.equal(await linked.inputValue(), "ice");
     await page.setViewportSize({ width: 390, height: 844 });
+    await prompt.scrollIntoViewIfNeeded();
+    assert.ok(
+      await transcript.evaluate(
+        (el) => el.clientHeight >= 95 && el.scrollWidth <= el.clientWidth + 1,
+      ),
+    );
+    await shot("chat-narrow");
     assert.ok(
       await page
         .locator(".advanced")
