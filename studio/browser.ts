@@ -302,8 +302,29 @@ async function run() {
         .getByRole("heading", { name: "Lilac Mosswing" })
         .waitFor();
       await other.shot("result");
-      await other.page.reload();
+      const restore = Promise.withResolvers<void>();
+      await other.page.route(
+        "**/api/chats?*",
+        async (route) => {
+          await restore.promise;
+          await route.continue();
+        },
+        { times: 1 },
+      );
+      const loading = other.page.getByText("Loading chat history…");
+      try {
+        await other.page.reload();
+        await loading.waitFor();
+        assert.equal(await other.page.getByText(/Let’s shape/).count(), 0);
+        assert.ok(
+          await other.page.getByLabel("Shared chat history").isDisabled(),
+        );
+        await other.shot("loading");
+      } finally {
+        restore.resolve();
+      }
       await other.page.getByText(/Lilac wings are ready/).waitFor();
+      assert.equal(await loading.count(), 0);
       await other.shot("history");
       const history = other.page.getByLabel("Shared chat history");
       const prior = await history.inputValue();
