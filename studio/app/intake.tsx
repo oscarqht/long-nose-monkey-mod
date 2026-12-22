@@ -14,7 +14,13 @@ export default function Intake({
   const [answers, setAnswers] = useState<Record<number, string>>({});
   const [custom, setCustom] = useState<Record<number, string>>({});
   useEffect(() => {
-    form.current?.scrollIntoView({ block: "start" });
+    // Let the transcript finish its initial resize and follow-to-bottom first.
+    let frame = requestAnimationFrame(() => {
+      frame = requestAnimationFrame(() => {
+        form.current?.scrollIntoView({ block: "start" });
+      });
+    });
+    return () => cancelAnimationFrame(frame);
   }, []);
   // Empty string selects the custom field; undefined means unanswered.
   const values = questions.map((_, i) =>

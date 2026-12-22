@@ -1,7 +1,13 @@
 "use client";
 import { pendingGeneration, type PendingGeneration } from "../src/packs";
 import { uuidV4 } from "../src/uuid";
-import { useState, useRef, useEffect } from "react";
+import { useState, useRef, useEffect, useMemo } from "react";
+import type { ChatMessage } from "@bro-harness/core";
+import {
+  AgentChat,
+  type AssistantSlots,
+  type ChatComposerProps,
+} from "@bro-harness/react";
 import {
   Boxes,
   Box,
@@ -11,7 +17,6 @@ import {
   Settings2,
   Download,
   Sparkles,
-  ArrowUp,
   Paperclip,
   X,
   SlidersHorizontal,
@@ -48,6 +53,7 @@ import {
 } from "../src/grilling";
 
 type Turn = {
+  timestamp: number;
   kind?: "questions" | "plan";
   blocked?: boolean;
   proposal?: Proposal;
@@ -56,6 +62,11 @@ type Turn = {
   role: "user" | "assistant";
   text: string;
   images?: string[];
+};
+const emptyChat: Turn[] = [];
+// Plans and capability labels are reviewed as literal text, not provider Markdown.
+const chatSlots: AssistantSlots = {
+  Text: ({ text }) => <span style={{ whiteSpace: "pre-wrap" }}>{text}</span>,
 };
 const targets = {
   Fabric:
@@ -98,6 +109,7 @@ export default function Studio() {
     [dialog, show] = useState(""),
     [model, configure] = useState(""),
     [hist, record] = useState<Record<string, Turn[]>>({}),
+    [chatSession, resetChat] = useState(0),
     [draft, type] = useState(""),
     [attachments, attach] = useState<(string | FileReader)[]>([]),
     [exportError, setExportError] = useState(""),
@@ -118,7 +130,7 @@ export default function Studio() {
     hit = collision(c),
     p = c.parts[part] ?? c.parts[0],
     chatKey = `${current?.id}:${list.length ? c.id : ""}`,
-    chat = hist[chatKey] ?? [],
+    chat = hist[chatKey] ?? emptyChat,
     images = attachments.filter((item) => typeof item === "string"),
     reading = images.length !== attachments.length,
     latest = chat.at(-1),
@@ -132,6 +144,19 @@ export default function Studio() {
       !draft.trim() &&
       !attachments.length,
     busy = !!progress || !!pending;
+  // History is append-only until New chat. Keep live answers out of virtualized rows.
+  const transcript = useMemo<ChatMessage[]>(
+    () =>
+      (intake ? chat.slice(0, -1) : chat).map(
+        ({ role, text, timestamp }, i) => ({
+          id: `${chatKey}:${i}`,
+          role,
+          content: text,
+          timestamp,
+        }),
+      ),
+    [chat, chatKey, intake],
+  );
   useEffect(() => {
     try {
       const raw = localStorage.getItem("studio-v1");
@@ -276,7 +301,12 @@ export default function Studio() {
     const chatId = list.length ? c.id : "mob_" + uuidV4().slice(0, 8);
     const turns: Turn[] = [
         ...chat,
-        { role: "user", text: confirmPlan ? confirmation : answer, images },
+        {
+          role: "user",
+          text: confirmPlan ? confirmation : answer,
+          images,
+          timestamp: Date.now(),
+        },
       ],
       messages = [
         {
@@ -339,7 +369,10 @@ Choices: ${JSON.stringify(options)}. Bounds: ${JSON.stringify(ranges)}. These ar
         );
         record({
           ...hist,
-          [chatKey]: [...turns, { role: "assistant", ...turn, revision }],
+          [chatKey]: [
+            ...turns,
+            { role: "assistant", ...turn, revision, timestamp: Date.now() },
+          ],
         });
         type("");
         attach([]);
@@ -411,7 +444,7 @@ Choices: ${JSON.stringify(options)}. Bounds: ${JSON.stringify(ranges)}. These ar
         [chatKey]: [],
         [`${current.id}:${chatId}`]: [
           ...turns,
-          { role: "assistant", text: result.message },
+          { role: "assistant", text: result.message, timestamp: Date.now() },
         ],
       });
       type("");
@@ -507,6 +540,51 @@ Choices: ${JSON.stringify(options)}. Bounds: ${JSON.stringify(ranges)}. These ar
       </label>
     );
   }
+  const composer: ChatComposerProps = {
+    value: draft,
+    onChange: type,
+    placeholder: "Describe your creature…",
+    readOnly: busy,
+    disabled: reading || dirty || !!storageError,
+    sendTitle: "Send",
+    onSend: () => send(),
+    onPaste: (e) => {
+      const files = Array.from(e.clipboardData.files).filter((f) =>
+        f.type.startsWith("image/"),
+      );
+      if (!files.length) return;
+      if (!e.clipboardData.types.includes("text/plain")) e.preventDefault();
+      addImages(files);
+    },
+    controls: (
+      <div className="row">
+        <input
+          hidden
+          ref={file}
+          type="file"
+          accept="image/png,image/jpeg,image/webp"
+          onChange={(e) => {
+            const f = e.target.files?.[0];
+            if (!f) return;
+            e.target.value = "";
+            addImages([f]);
+          }}
+        />
+        <button
+          title="Attach image"
+          disabled={busy}
+          onClick={() => file.current?.click()}
+        >
+          <Paperclip />
+        </button>
+        {attachments.length > 0 ? (
+          <button onClick={clearImages}>{attachments.length} images ×</button>
+        ) : (
+          <small>{model || "Default model"}</small>
+        )}
+      </div>
+    ),
+  };
   return (
     <main>
       <header>
@@ -703,6 +781,7 @@ Choices: ${JSON.stringify(options)}. Bounds: ${JSON.stringify(ranges)}. These ar
             disabled={busy}
             onClick={() => {
               record({ ...hist, [chatKey]: [] });
+              resetChat((n) => n + 1);
               switchTo(idx);
             }}
           >
@@ -710,136 +789,95 @@ Choices: ${JSON.stringify(options)}. Bounds: ${JSON.stringify(ranges)}. These ar
           </button>
         </h3>
         <article>
-          {!chat.length && (
-            <>
-              <strong>
-                {list.length
-                  ? `Let’s shape ${c.name}.`
-                  : "Describe your first creature."}
-              </strong>
-              <p>
-                Describe a new creature or refine this one. Attach an image to
-                guide its look. We’ll check behavior and ask you to confirm a
-                plan before making changes.
-              </p>
-              {[
-                "Add a curious idle head tilt",
-                "Make it tameable with carrots",
-              ].map((x) => (
-                <button className="chip" key={x} onClick={() => type(x)}>
-                  {x}
-                </button>
-              ))}
-            </>
-          )}
-          {chat.map((t, i) =>
-            t === latest && intake ? (
-              <Intake
-                key={`${chatKey}:${i}`}
-                questions={intake}
-                disabled={busy || dirty || !!storageError}
-                submit={(answer) => send(false, answer)}
-              />
-            ) : t.questions ? (
-              <details key={i}>
-                <summary>{t.questions.length} design questions</summary>
-                <p style={{ whiteSpace: "pre-wrap" }}>{t.text}</p>
-              </details>
-            ) : (
-              <p key={i} className={t.role} style={{ whiteSpace: "pre-wrap" }}>
-                {t.images?.map((x, j) => (
-                  <img key={j} alt="Reference" src={x} />
-                ))}
-                {t.text}
-              </p>
-            ),
-          )}
-          {latest?.kind === "plan" &&
-            !busy &&
-            (interviewed && latest.blocked ? (
-              <p>These mechanics need an engine extension. Send a revised request to continue.</p>
-            ) : interviewed ? (
+          <AgentChat
+            conversationId={`${chatKey}:${chatSession}`}
+            messages={transcript}
+            slots={chatSlots}
+            empty={
               <>
-                <p>Confirm this plan or send revisions below.</p>
-                <button
-                  className="primary"
-                  disabled={!canConfirm || dirty || !!storageError}
-                  onClick={() => send(true)}
-                >
-                  Confirm plan
-                </button>
+                <strong>
+                  {list.length
+                    ? `Let’s shape ${c.name}.`
+                    : "Describe your first creature."}
+                </strong>
+                <p>
+                  Describe a new creature or refine this one. Attach an image to
+                  guide its look. We’ll check behavior and ask you to confirm a
+                  plan before making changes.
+                </p>
+                {[
+                  "Add a curious idle head tilt",
+                  "Make it tameable with carrots",
+                ].map((x) => (
+                  <button className="chip" key={x} onClick={() => type(x)}>
+                    {x}
+                  </button>
+                ))}
               </>
-            ) : (
-              <p>The pack changed. Send a message to review a new plan.</p>
-            ))}
-          {progress && (
-            <p role="status">
-              {progress} · {seconds}s / 240s
-            </p>
-          )}
-          {error && <p role="alert">{error}</p>}
-          <div ref={end} />
-        </article>
-        <div className="composer" hidden={!!intake}>
-          <textarea
-            disabled={busy}
-            placeholder="Describe your creature…"
-            value={draft}
-            onChange={(e) => type(e.target.value)}
-            onPaste={(e) => {
-              const files = Array.from(e.clipboardData.files).filter((f) =>
-                f.type.startsWith("image/"),
+            }
+            renderMessage={(_, i, body) => {
+              const turn = chat[i];
+              if (turn.questions)
+                return (
+                  <details>
+                    <summary>{turn.questions.length} design questions</summary>
+                    <p style={{ whiteSpace: "pre-wrap" }}>{turn.text}</p>
+                  </details>
+                );
+              return (
+                <>
+                  {turn.images?.map((src, j) => (
+                    <img key={j} alt="Reference" src={src} />
+                  ))}
+                  {body}
+                </>
               );
-              if (!files.length) return;
-              if (!e.clipboardData.types.includes("text/plain"))
-                e.preventDefault();
-              addImages(files);
             }}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" && !e.shiftKey) {
-                e.preventDefault();
-                send();
-              }
-            }}
+            footer={
+              <>
+                {intake && (
+                  <Intake
+                    key={`${chatKey}:${chat.length}`}
+                    questions={intake}
+                    disabled={busy || dirty || !!storageError}
+                    submit={(answer) => send(false, answer)}
+                  />
+                )}
+                {latest?.kind === "plan" &&
+                  !busy &&
+                  (interviewed && latest.blocked ? (
+                    <p>
+                      These mechanics need an engine extension. Send a revised
+                      request to continue.
+                    </p>
+                  ) : interviewed ? (
+                    <>
+                      <p>Confirm this plan or send revisions below.</p>
+                      <button
+                        className="primary"
+                        disabled={!canConfirm || dirty || !!storageError}
+                        onClick={() => send(true)}
+                      >
+                        Confirm plan
+                      </button>
+                    </>
+                  ) : (
+                    <p>
+                      The pack changed. Send a message to review a new plan.
+                    </p>
+                  ))}
+                {progress && (
+                  <p role="status">
+                    {progress} · {seconds}s / 240s
+                  </p>
+                )}
+                {error && <p role="alert">{error}</p>}
+                <div ref={end} />
+              </>
+            }
+            composer={intake ? undefined : composer}
           />
-          <div className="row">
-            <input
-              hidden
-              ref={file}
-              type="file"
-              accept="image/png,image/jpeg,image/webp"
-              onChange={(e) => {
-                const f = e.target.files?.[0];
-                if (!f) return;
-                e.target.value = "";
-                addImages([f]);
-              }}
-            />
-            <button
-              title="Attach image"
-              disabled={busy}
-              onClick={() => file.current?.click()}
-            >
-              <Paperclip />
-            </button>
-            {attachments.length > 0 ? (
-              <button onClick={clearImages}>
-                {attachments.length} images ×
-              </button>
-            ) : (
-              <small>{model || "Default model"}</small>
-            )}
-            <i />
-            <button
-              className="primary"
-              title="Send"
-              disabled={busy || reading || dirty || !!storageError}
-              onClick={() => send()}
-            >
-              <ArrowUp />
-            </button>
-          </div>
-        </div>
+        </article>
       </aside>
       {current && !list.length && (
         <div className="emptyPack">

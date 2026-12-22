@@ -97,8 +97,7 @@ label {
 }
 button,
 input,
-select,
-textarea {
+select {
   background: none;
   color: inherit;
   font: inherit;
@@ -115,10 +114,8 @@ button {
 }
 button:hover,
 nav,
-.composer,
 input,
-select,
-.user {
+select {
   background: var(--soft);
 }
 button:disabled {
@@ -174,9 +171,9 @@ h3 button {
   flex: none;
 }
 article {
-  margin: 18px 0;
-  overflow: auto;
-  min-height: 95px;
+  container-type: size;
+  margin-top: 18px;
+  min-height: 240px;
   overflow-wrap: anywhere;
 }
 p {
@@ -184,18 +181,11 @@ p {
   font-size: 13px;
   margin: 9px 0 17px;
 }
-.user {
-  padding: 10px;
-  border-radius: 10px;
-  margin-left: 20px;
-  color: var(--text);
-}
 img {
   width: 54px;
   display: block;
 }
 .chip,
-.composer,
 .panel,
 input,
 select {
@@ -205,17 +195,38 @@ select {
   margin: 8px 0;
   font-size: 12px;
 }
-.composer {
-  padding: 8px;
-  border-radius: 14px;
+article .bro-chat {
+  --cozy-text: 22 44 41;
+  --cozy-muted: 88 110 109;
+  --cozy-accent: 8 116 85;
+  --user-bubble-bg: var(--soft);
 }
-textarea {
-  width: 100%;
-  resize: none;
-  height: 65px;
+@media (prefers-color-scheme: dark) {
+  article .bro-chat {
+    --cozy-text: 242 246 250;
+    --cozy-muted: 162 175 188;
+    --cozy-accent: 128 231 187;
+  }
 }
-.composer .primary {
-  padding: 8px;
+article .chat-composer {
+  border-color: var(--line);
+  background: var(--soft);
+  box-shadow: none;
+}
+article .cm-composer-compact {
+  --composer-max-height: min(35cqh, 180px);
+}
+article .chat-composer:focus-within {
+  border-color: var(--accent);
+}
+article .composer-submit-actions button {
+  background: #83edb6;
+  color: #102c22;
+  padding: 0;
+}
+article .composer-footer .row {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 .properties {
   border: 0;
@@ -425,6 +436,10 @@ h1 {
   }
   aside {
     overflow: visible;
+  }
+  article {
+    flex: none;
+    height: clamp(360px, 65dvh, 600px);
   }
   .play button {
     padding: 7px;
