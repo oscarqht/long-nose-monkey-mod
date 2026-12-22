@@ -28,10 +28,11 @@ final class StudioService implements Listener {
     private final Map<UUID, Rig> rigs = new HashMap<>();
     private final Map<UUID, Wolf> targets = new HashMap<>();
     private Viewers viewers;
-    interface Publisher { void push(UUID uuid, int id, State state); }
+    interface Publisher { void push(UUID uuid, int id, ViewState state); }
+    record ViewState(boolean baby, State playback) { }
     private Publisher publisher;
-    private final Map<UUID, State> states = new ConcurrentHashMap<>();
-    private record Rig(Wolf wolf, Map<String, ItemDisplay> displays, Map<String, org.joml.Matrix4f> lastPose, Interaction hit, CreatureRig joints, StudioController controller) { }
+    private final Map<UUID, ViewState> states = new ConcurrentHashMap<>();
+    private record Rig(Wolf wolf, Map<String, ItemDisplay> displays, Map<String, org.joml.Matrix4f> lastPose, Interaction hit, boolean customBaby, Spec model, CreatureRig joints, StudioController controller) { }
 
     StudioService(JavaPlugin plugin) {
         this.plugin = plugin;
@@ -63,6 +64,7 @@ final class StudioService implements Listener {
             w.getAttribute(Attribute.MAX_HEALTH).setBaseValue(s.health());
             w.getAttribute(Attribute.MOVEMENT_SPEED).setBaseValue(s.speed());
             w.setHealth(s.health());
+            states.putIfAbsent(w.getUniqueId(), new ViewState(baby, null));
             species.put(w.getUniqueId(), s.id());
         });
     }
@@ -77,6 +79,7 @@ final class StudioService implements Listener {
     }
     @EventHandler public void added(EntityAddToWorldEvent e) {
         if (e.getEntity() instanceof Wolf w && spec(w)!=null) {
+            states.putIfAbsent(w.getUniqueId(), new ViewState(!w.isAdult(), null));
             species.put(w.getUniqueId(), spec(w).id());
             Bukkit.getScheduler().runTask(plugin, () -> { if (w.isValid()) track(w); });
         }
@@ -84,11 +87,27 @@ final class StudioService implements Listener {
     private void track(Wolf w) {
         Spec s = spec(w);
         if (s == null || rigs.containsKey(w.getUniqueId())) return;
+        boolean baby = !w.isAdult();
+        states.putIfAbsent(w.getUniqueId(), new ViewState(baby, null));
         species.put(w.getUniqueId(), s.id());
+        boolean customBaby = baby && s.babyParts() != null;
+        var model = s.modelForAge(customBaby);
+        var displays = displays(w, model, customBaby);
+        var hit = w.getWorld().spawn(w.getLocation(), Interaction.class, h -> {
+            h.setVisibleByDefault(false);
+            h.setPersistent(false);
+            h.setResponsive(true);
+        });
+        var rig = new Rig(w, displays, new HashMap<>(), hit, customBaby, model, new CreatureRig(model), new StudioController(s, w, key));
+        rigs.put(w.getUniqueId(), rig);
+        targets.put(hit.getUniqueId(), w);
+        Bukkit.getOnlinePlayers().forEach(p -> show(p, rig));
+    }
+    private Map<String, ItemDisplay> displays(Wolf w, Spec s, boolean customBaby) {
         var displays = new LinkedHashMap<String, ItemDisplay>();
         for (var part : s.parts()) {
             if (part.parent() != null && part.motion().equals("fixed") && s.animations().stream().noneMatch(c -> c.track(part.id()) != null)) continue;
-            String model = s.id() + "/" + part.id();
+            String model = s.id() + (customBaby ? "/baby/" : "/") + part.id();
             var display = w.getWorld().spawn(w.getLocation(), ItemDisplay.class, d -> {
                 d.setPersistent(false);
                 d.setVisibleByDefault(false);
@@ -102,15 +121,7 @@ final class StudioService implements Listener {
             });
             displays.put(part.id(), display);
         }
-        var hit = w.getWorld().spawn(w.getLocation(), Interaction.class, h -> {
-            h.setVisibleByDefault(false);
-            h.setPersistent(false);
-            h.setResponsive(true);
-        });
-        var rig = new Rig(w, displays, new HashMap<>(), hit, new CreatureRig(s), new StudioController(s, w, key));
-        rigs.put(w.getUniqueId(), rig);
-        targets.put(hit.getUniqueId(), w);
-        Bukkit.getOnlinePlayers().forEach(p -> show(p, rig));
+        return displays;
     }
     private void show(Player p, Rig r) {
         if (viewers.isBedrock(p)) return;
@@ -129,9 +140,12 @@ final class StudioService implements Listener {
             // A previous creature's impact may have removed a rig from this tick's snapshot.
             if (!w.isValid() || rigs.get(w.getUniqueId()) != r) continue;
             Spec s = spec(w);
+            boolean baby = !w.isAdult();
+            boolean customBaby = baby && s.babyParts() != null;
+            boolean changeModel = customBaby != r.customBaby;
             // Keep the legacy display cadence except for fast vertical hitbox changes.
             boolean hopping = s.engine().trees() || w.isInsideVehicle() || s.engine().directed() || s.engine().movement() != null || !s.engine().events().isEmpty() || !s.animations().isEmpty();
-            if (!fullTick && !hopping) {
+            if (!fullTick && !hopping && !changeModel) {
                 r.controller.update(w, w.isSitting(), 0);
                 continue;
             }
@@ -141,7 +155,7 @@ final class StudioService implements Listener {
             double dx = old.getX()-loc.getX(), dz = old.getZ()-loc.getZ();
             boolean moved = !old.equals(loc);
             if (moved) r.hit.teleport(loc);
-            float age = w.isAdult() ? 1 : .55f;
+            float age = baby ? .55f : 1;
             float scale = age * s.modelScale();
             if (r.hit.getInteractionHeight() != s.worldHeight()*age || r.hit.getInteractionWidth() != s.worldWidth()*age) {
                 r.hit.setInteractionWidth(s.worldWidth()*age);
@@ -150,8 +164,16 @@ final class StudioService implements Listener {
             float speed = (float)Math.hypot(dx, dz) * (hopping ? 4 : 2);
             if (s.engine().hopOnly() || w.isInsideVehicle()) speed = 0;
             var playback = r.controller.update(w, w.isSitting(), speed);
-            if (publisher != null) publisher.push(w.getUniqueId(), w.getEntityId(), r.controller.state());
-            var poses = StudioPose.transforms(s, r.joints, w.getTicksLived(), scale, w.isSitting(), speed, playback);
+            if (!w.isValid() || rigs.get(w.getUniqueId()) != r) continue;
+            if (publisher != null) publisher.push(w.getUniqueId(), w.getEntityId(), new ViewState(baby, r.controller.state()));
+            if (changeModel) {
+                var model = s.modelForAge(customBaby);
+                r.displays.values().forEach(Entity::remove);
+                r = new Rig(w, displays(w, model, customBaby), new HashMap<>(), r.hit,
+                    customBaby, model, new CreatureRig(model), r.controller);
+                rigs.put(w.getUniqueId(), r);
+            }
+            var poses = StudioPose.transforms(r.model, r.joints, w.getTicksLived(), scale, w.isSitting(), speed, playback);
             for (var entry : r.displays.entrySet()) {
                 ItemDisplay display = entry.getValue();
                 if (moved) display.teleport(loc);
@@ -160,6 +182,10 @@ final class StudioService implements Listener {
                 // sending identical transforms while a joint holds its pose.
                 if (!matrix.equals(r.lastPose.put(entry.getKey(), matrix)))
                     display.setTransformationMatrix(matrix);
+            }
+            if (changeModel) {
+                Rig visible = r;
+                Bukkit.getOnlinePlayers().forEach(p -> show(p, visible));
             }
 
         }

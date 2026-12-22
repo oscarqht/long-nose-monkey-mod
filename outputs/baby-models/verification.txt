@@ -1,0 +1,42 @@
+Creature Studio — independently editable baby models
+
+Fixture: studio:mosswing. Adult body 11×10×15; custom baby body 8×7×11. Both eyes change from 3×4×1 to 5×7×1. The existing 55% baby scale is applied after choosing geometry.
+
+Studio:
+  npm run check — PASS
+  npm run build — PASS
+  npm test — PASS (48 tests)
+  npm run browser — PASS (full suite and focused baby scenario; installed Chromium via CHROMIUM)
+  Focused scenario: adult and default preview, copy adult parts, change baby body and eyes, verify unchanged adult, change health, save, reload and verify both forms. Recorded in studio-flow.webm (12.2 seconds).
+
+Minecraft:
+  Fabric — IN GAME. Minecraft 26.3 client/integrated server: same-species newborn submitted its custom model; the same entity submitted the adult model after age advanced to zero. Fabric build and game-test compilation passed. Bundled archive checked separately.
+  Paper Java — EXPORT + BUILD/TEST. Confirmed separate item models and shared definition. No live Paper server/client transition tested.
+  Paper + Geyser — EXPORT + BUILD/TEST. Confirmed separate geometry and server-synced age selector. No live Geyser/Bedrock client transition tested.
+  Standalone Bedrock — EXPORT ONLY. Confirmed both geometries, native baby-state selector, original baby scale and growth events. No live Bedrock transition tested.
+  Paper test/build passed (56 tests) offline with cached dependencies after the online OpenCollab snapshot request failed with No route to host.
+  Refreshed loader files match the Gradle artifacts byte for byte.
+
+Rerun commands:
+  cd studio && npm test && npm run check && npm run build && npm run browser
+  cd studio && STUDIO_BABY_MODELS=../outputs/baby-models npm run browser
+  ./gradlew --offline build compileGametestJava
+  STUDIO_BABY_TEST=1 ./gradlew --offline runClientGameTest -x deleteGameTestRunDir  # with split sample in test profile; see Studio README
+  ./gradlew --offline --no-configuration-cache -p paper-plugin test build
+
+Observed browser results:
+  PASS adult and default baby, independent baby geometry, unrelated health edit, shared save and reopen
+  PASS shared pack actions, play/pause/resume, zoom, camera reset and Single selection
+  PASS multi-image paste, draft preservation, removal, type, size and count limits
+  PASS real Next route, fixture model fallback, image, SSE, non-stream refinement and history
+  PASS animation patch, moving idle loop and held sit pose
+  PASS rendered event takeoff, landing and grounded attack
+  PASS camera orbit, zoom, reset, grid, lighting, playback and variants
+  PASS OS themes on load, live changes, retained edits and no theme button
+  PASS spatial profiles, return to walking, hover altitude and adult/baby collision display
+  PASS saved rules and projectile links, phase remapping, narrow panels, flight and repeated attack cues
+  PASS invalid output, retry, editing, isolation, collection, both themes and three downloads
+
+Observed Fabric client results:
+  Studio: same-species newborn submits authored baby model
+  Studio: the same entity submits its adult model after maturity

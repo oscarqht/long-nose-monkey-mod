@@ -44,6 +44,19 @@ const part = z.strictObject({
   color: num(0, 5).int(),
   motion: z.enum(["fixed", "head", "leg", "tail", "wing"]),
 });
+const modelParts = z
+  .array(part)
+  .min(1)
+  .max(48)
+  .refine((parts) => {
+    const seen = new Set<string>();
+    return parts.every(
+      (p, i) =>
+        !seen.has(p.id) &&
+        (i === 0 ? p.parent === null : !!p.parent && seen.has(p.parent)) &&
+        seen.add(p.id),
+    );
+  }, "Use unique parts in parent-first order with one root");
 const track = z
   .strictObject({
     part: id,
@@ -108,7 +121,8 @@ export const creature = z
     colors: z.array(z.string().regex(/^#[0-9a-fA-F]{6}$/)).length(6),
     animations: animations.optional(),
     engine: engine.optional(),
-    parts: z.array(part).min(1).max(48),
+    parts: modelParts,
+    babyParts: modelParts.optional(),
     health: num(...ranges.health).int(),
     speed: num(...ranges.speed),
     scale: num(0.005, 128).optional(),
@@ -126,15 +140,6 @@ export const creature = z
     (c) => !c.engine?.behavior?.carryOffspring || c.breed !== "none",
     "Select a breeding food before enabling offspring carrying",
   )
-  .refine((c) => {
-    const seen = new Set<string>();
-    return c.parts.every(
-      (p, i) =>
-        !seen.has(p.id) &&
-        (i === 0 ? p.parent === null : !!p.parent && seen.has(p.parent)) &&
-        seen.add(p.id),
-    );
-  }, "Use unique parts in parent-first order with one root")
   .refine(
     (c) =>
       !c.animations?.some((a) =>
@@ -181,6 +186,26 @@ export const creature = z
     );
   }, "Use one animation per state, one track per existing part, and enable taming for sitting.");
 export type Creature = z.infer<typeof creature>;
+
+// Use the matching part IDs for animation, and keep root-only channels on the root.
+export function modelForAge(c: Creature, baby: boolean): Creature {
+  if (!baby || !c.babyParts) return c;
+  const parts = c.babyParts;
+  const ids = new Set(parts.map((p) => p.id));
+  return {
+    ...c,
+    parts,
+    animations: c.animations?.map((clip) => ({
+      ...clip,
+      tracks: clip.tracks.flatMap((track) => {
+        if (!ids.has(track.part)) return [];
+        if (track.part === parts[0].id) return [track];
+        const { offsets, scales, ...rotation } = track;
+        return [rotation];
+      }),
+    })),
+  };
+}
 
 // Rest-pose bounds exclude the tiny rendering offsets used to prevent flicker.
 export function dimensions(c: Creature, scale = c.scale ?? 1) {

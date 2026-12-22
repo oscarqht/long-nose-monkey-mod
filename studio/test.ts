@@ -43,6 +43,7 @@ import {
   dimensions,
   collision,
   blankCreature,
+  creature,
   sample,
   pack,
   generateReply,
@@ -180,6 +181,109 @@ test("split UTF8 and incomplete stream", async () => {
   assert.equal(await readPlan(chunks(), () => {}), "葉");
   await assert.rejects(readPlan(chunks(false), () => {}));
 });
+test("custom baby geometry keeps identity, legacy fallback and age-selected exports", () => {
+  const adult = sample();
+  const kit = creature.parse({
+    ...adult,
+    babyParts: adult.parts.map((p) =>
+      p.id === "body"
+        ? { ...p, size: [8, 7, 11] }
+        : p.id.endsWith("_eye")
+          ? { ...p, size: [5, 7, 1] }
+          : p,
+    ),
+    animations: [
+      {
+        name: "Tilt",
+        trigger: "idle",
+        seconds: 1,
+        tracks: [{ part: "head", frames: [[0, 0, 10]] }],
+      },
+    ],
+  });
+  assert.equal(kit.id, adult.id);
+  assert.deepEqual(kit.parts, adult.parts);
+  assert.throws(() => creature.parse({ ...kit, babyParts: [] }));
+  assert.throws(() =>
+    creature.parse({ ...kit, babyParts: [kit.babyParts![1]] }),
+  );
+  assert.deepEqual(
+    parseReply(
+      JSON.stringify({
+        message: "Renamed",
+        creature: { ...adult, name: "New name" },
+      }),
+      kit,
+    ).creature.babyParts,
+    kit.babyParts,
+  );
+  const paper = unzipSync(bundle("Paper", [kit, sample(1)]));
+  const fabric = unzipSync(bundle("Fabric", [kit]));
+  assert.deepEqual(json(fabric["creatures.json"]).creatures[0], kit);
+  assert.deepEqual(json(paper["creatures.json"]).creatures[0], kit);
+  const java = unzipSync(paper["studio-java.zip"]);
+  const body = (path: string) =>
+    json(java[`assets/studio/models/item/mosswing/${path}.json`]).elements[0];
+  assert.equal(body("body").to[0] - body("body").from[0], 11 / 4);
+  assert.equal(body("baby/body").to[0] - body("baby/body").from[0], 8 / 4);
+  assert.ok(!Object.keys(java).some((k) => k.includes("emberfox/baby/")));
+  const standalone = unzipSync(bundle("Bedrock", [kit, sample(1)]));
+  for (const [file, test] of [
+    [paper["studio-geyser.zip"], "query.property('studio:baby_model') == 1"],
+    [standalone["Woodland-RP.mcpack"], "query.is_baby"],
+  ] as const) {
+    const rp = unzipSync(file);
+    const models = json(rp["models/entity/mosswing.geo.json"])[
+      "minecraft:geometry"
+    ];
+    assert.equal(models.length, 2);
+    assert.deepEqual(
+      json(rp["entity/mosswing.entity.json"])["minecraft:client_entity"]
+        .description.geometry,
+      {
+        default: models[0].description.identifier,
+        baby: models[1].description.identifier,
+      },
+    );
+    assert.deepEqual(models[1].bones[0].cubes[0].size, [8, 7, 11]);
+    assert.equal(
+      models[1].bones.filter(
+        (b: { cubes: { size: number[] }[] }) =>
+          b.cubes[0].size.join() === "5,7,1",
+      ).length,
+      2,
+    );
+    const controller = json(rp["render_controllers/mosswing.json"])
+      .render_controllers["controller.render.studio.mosswing"];
+    assert.deepEqual(controller.arrays.geometries["Array.forms"], [
+      "Geometry.default",
+      "Geometry.baby",
+    ]);
+    assert.equal(controller.geometry, `Array.forms[${test} ? 1 : 0]`);
+    const bones = json(rp["animations/mosswing.json"]).animations[
+      "animation.studio.mosswing.idle"
+    ].bones;
+    assert.deepEqual(
+      bones.head.rotation,
+      bones[models[1].bones[2].name].rotation,
+    );
+    assert.equal(
+      json(rp["models/entity/emberfox.geo.json"])["minecraft:geometry"].length,
+      1,
+    );
+  }
+  const entity = "entities/mosswing.json";
+  const bp = json(unzipSync(standalone["Woodland-BP.mcpack"])[entity])[
+    "minecraft:entity"
+  ];
+  const legacy = unzipSync(bundle("Bedrock", [adult]));
+  const legacyEntity = json(unzipSync(legacy["Woodland-BP.mcpack"])[entity])[
+    "minecraft:entity"
+  ];
+  assert.deepEqual(bp.component_groups, legacyEntity.component_groups);
+  assert.deepEqual(bp.events, legacyEntity.events);
+});
+
 for (const target of ["Bedrock", "Fabric", "Paper"] as const)
   test(target + " multi-creature roundtrip", () => {
     const bytes = bundle(target, creatures),
@@ -439,30 +543,34 @@ test("separate ear and paw surfaces without moving pivots or touching neighbors"
   );
 });
 
-test("pack preview grounds real meshes in order without normalizing scale", () => {
+test("pack preview grounds custom and default babies beside their adults at scale", () => {
   const wide = sample();
   wide.parts.find((p) => p.id === "left_fan")!.at = [48, 10, 0];
   wide.parts.find((p) => p.id === "tail_tip")!.at = [-43, -5, -48];
-  const list = [
-    { ...blankCreature(), scale: 0.005 },
-    wide,
-    { ...blankCreature(), scale: 128 },
-  ];
+  const tiny = { ...blankCreature(), scale: 0.005 };
+  tiny.babyParts = [{ ...tiny.parts[0], size: [8, 7, 11] }];
+  const list = [tiny, wide, { ...blankCreature(), scale: 128 }];
   const before = structuredClone(list);
   const { group, bounds, dispose } = packLineup(list);
   group.updateMatrixWorld();
   const boxes = group.children
     .filter((root) => root instanceof Group)
     .map((root) => new Box3().setFromObject(root, true));
-  assert.equal(boxes.length, list.length);
+  assert.equal(boxes.length, list.length * 2);
   for (const [i, box] of boxes.entries()) {
     assert.ok(Math.abs(box.min.y) < 1e-6);
     assert.ok(Math.abs(box.getCenter(new Vector3()).z) < 1e-6);
     if (i) assert.ok(box.min.x > boxes[i - 1].max.x);
   }
   assert.equal(boxes[0].max.y, 16 * 0.005);
-  assert.ok(boxes[1].getSize(new Vector3()).x >= 97);
-  assert.equal(boxes[2].max.y, 16 * 128);
+  const custom = boxes[1].getSize(new Vector3());
+  assert.ok(
+    custom.distanceTo(new Vector3(8, 7, 11).multiplyScalar(0.005 * 0.55)) <
+      1e-6,
+  );
+  assert.ok(boxes[2].getSize(new Vector3()).x >= 97);
+  assert.equal(boxes[4].max.y, 16 * 128);
+  assert.equal(boxes[5].max.y, 16 * 128 * 0.55);
   assert.ok(Math.abs(bounds.min.x + bounds.max.x) < 1e-6);
   dispose();
   assert.deepEqual(list, before);
@@ -532,17 +640,20 @@ test("pack reactions start together, keep individual tempo and wait for the last
   const boxes = () => roots.map((root) => new Box3().setFromObject(root));
   assert.ok(!animate("Attack", 0.25).finished);
   assert.equal(boxes()[0].min.y, 4);
-  assert.equal(boxes()[1].getSize(new Vector3()).x, 48);
+  assert.equal(boxes()[1].min.y, 4 * 0.55);
+  assert.equal(boxes()[2].getSize(new Vector3()).x, 48);
   const framed = bounds.clone();
   for (const t of [0.5, 0.75]) {
     assert.ok(!animate("Attack", t).finished);
-    const [first, second] = boxes();
-    assert.ok(Math.abs(first.min.y) < 0.1);
-    assert.ok(first.max.x < second.min.x);
-    assert.ok(framed.containsBox(first) && framed.containsBox(second));
+    const current = boxes();
+    assert.ok(Math.abs(current[0].min.y) < 0.1);
+    for (const [i, box] of current.entries()) {
+      assert.ok(framed.containsBox(box));
+      if (i) assert.ok(current[i - 1].max.x < box.min.x);
+    }
   }
   assert.ok(animate("Attack", 1).finished);
-  assert.equal(boxes()[1].getSize(new Vector3()).x, 32);
+  assert.equal(boxes()[2].getSize(new Vector3()).x, 32);
   dispose();
   assert.deepEqual([a, b], before);
 });

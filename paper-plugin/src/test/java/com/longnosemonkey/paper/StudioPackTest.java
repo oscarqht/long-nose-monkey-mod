@@ -36,6 +36,27 @@ class StudioPackTest {
         }
     }
 
+    @Test void selectsAndValidatesBabyGeometryWithoutChangingGameplaySpec() throws Exception {
+        Path file = directory.resolve("creatures.json");
+        String json = """
+            {"version":1,"creatures":[{"id":"fox","name":"Fox","health":18,"speed":0.3,"width":1,"height":1,
+             "tempo":1,"swing":30,"tame":"apple","breed":"apple","drop":"none",
+             "temperament":"Neutral","habitat":"forest",
+             "parts":[{"id":"body","parent":null,"at":[0,4,0],"size":[8,8,8],"color":0,"motion":"fixed"}],
+             "babyParts":[{"id":"kit_body","parent":null,"at":[0,3,0],"size":[5,6,5],"color":0,"motion":"fixed"}]}]}
+            """;
+        Files.writeString(file, json);
+        var spec = CreaturePack.load(file).getFirst();
+        var baby = spec.modelForAge(true);
+        assertEquals("kit_body", baby.parts().getFirst().id());
+        assertEquals("body", spec.parts().getFirst().id());
+        assertEquals(spec.id(), baby.id());
+        assertEquals(spec.worldHeight(), baby.worldHeight());
+        assertSame(spec, spec.modelForAge(false));
+        Files.writeString(file, json.replace("[5,6,5]", "[0,6,5]"));
+        assertThrows(IllegalArgumentException.class, () -> CreaturePack.load(file));
+    }
+
     @Test void customPoseRotatesAboutCenterAndCarriesChildren() throws Exception {
         Path file = directory.resolve("creatures.json");
         String json = """

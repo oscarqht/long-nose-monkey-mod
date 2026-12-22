@@ -1,5 +1,6 @@
 import { reaction } from "../src/engine";
 import {
+  BABY_PREVIEW_SCALE,
   previewActions,
   previewClip,
   previewLabel,
@@ -11,10 +12,10 @@ import {
   packLineup,
 } from "../src/preview";
 import type { SharedPack } from "../src/packs";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import * as T from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
-import { Creature, collision, dimensions } from "../src/model";
+import { Creature, collision, dimensions, modelForAge } from "../src/model";
 import {
   Box,
   Boxes,
@@ -26,19 +27,26 @@ import {
   Pause,
 } from "lucide-react";
 export default function View({
-  c,
+  c: creature,
   cue,
+  baby = false,
+  onAgeChange,
   pack,
   onPackChange,
 }: {
   pack?: SharedPack;
   onPackChange?: (active: boolean) => void;
   c: Creature;
+  baby?: boolean;
+  onAgeChange?: (baby: boolean) => void;
   cue?: { trigger: string };
 }) {
+  const c = useMemo(
+    () => modelForAge(creature, baby && !pack),
+    [creature, baby, pack],
+  );
   const ref = useRef<HTMLDivElement>(null),
     [mode, set] = useState("Idle"),
-    [baby, age] = useState(false),
     [playing, play] = useState(true),
     [packMode, setPackMode] = useState("Idle"),
     [packPlaying, playPack] = useState(false),
@@ -86,7 +94,7 @@ export default function View({
   useEffect(() => {
     state.current = {
       mode: selected,
-      baby: baby && c.breed !== "none",
+      baby: baby && !pack,
       playing,
       grid,
       hitbox,
@@ -332,7 +340,7 @@ export default function View({
       last = now;
       floor.visible = grid;
       sun.intensity = bright ? 2 : 0.3;
-      const scale = baby ? 0.55 : 1;
+      const scale = baby ? BABY_PREVIEW_SCALE : 1;
       root.scale.setScalar(scale);
       shadow.visible = !baby;
       const pose = model.pose(mode, elapsed, phase);
@@ -380,7 +388,7 @@ export default function View({
   }, [pack, packPlaying]);
   const dims = dimensions(
     c,
-    (c.scale ?? 1) * (baby && c.breed !== "none" ? 0.55 : 1),
+    (c.scale ?? 1) * (baby && !pack ? BABY_PREVIEW_SCALE : 1),
   );
   return (
     <section className={pack ? "viewport packView" : "viewport"}>
@@ -511,8 +519,8 @@ export default function View({
             )}
           </button>
         ))}
-        {!pack && c.breed !== "none" && (
-          <button className="age" onClick={() => age(!baby)}>
+        {!pack && onAgeChange && (
+          <button className="age" onClick={() => onAgeChange(!baby)}>
             {baby ? "Baby" : "Adult"} ↕
           </button>
         )}

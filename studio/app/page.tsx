@@ -32,9 +32,11 @@ import {
   options,
   ranges,
   dimensions,
+  modelForAge,
   collision,
   extreme,
 } from "../src/model";
+import { BABY_PREVIEW_SCALE } from "../src/preview";
 import { usePacks } from "./usePacks";
 import View from "./view";
 import Simulation from "./simulation";
@@ -93,6 +95,7 @@ export default function Studio() {
     [error, fail] = useState(""),
     [packMode, setPackMode] = useState(false),
     [part, pick] = useState(0),
+    [babyKey, setBabyKey] = useState<string>(),
     [tab, inspect] = useState("Basics"),
     [cue, signal] = useState<{ creature: Creature; trigger: string }>(),
     uploadSession = useRef(0),
@@ -103,8 +106,10 @@ export default function Studio() {
     c = list[idx] ?? blankCreature(),
     dims = dimensions(c),
     hit = collision(c),
-    p = c.parts[part] ?? c.parts[0],
     chatKey = `${current?.id}:${list.length ? c.id : ""}`,
+    baby = babyKey === chatKey,
+    parts = (baby && c.babyParts) || c.parts,
+    p = parts[part] ?? parts[0],
     shared = useChat(
       current?.id,
       list.length ? c.id : "",
@@ -210,6 +215,14 @@ export default function Studio() {
     );
     switchTo(0);
     show("");
+  }
+  function selectForm(next: boolean) {
+    setBabyKey(next ? chatKey : undefined);
+    pick(0);
+  }
+  function editParts(update: (parts: Creature["parts"]) => Creature["parts"]) {
+    if (baby && !c.babyParts) return;
+    edit(baby ? { babyParts: update(parts) } : { parts: update(parts) });
   }
   function edit(patch: Partial<Creature>) {
     const r = creature.safeParse({ ...c, ...patch });
@@ -541,7 +554,7 @@ export default function Studio() {
           <h3>
             <Boxes /> Lineup
             <i />
-            <small>Height (blocks)</small>
+            <small>Adult / baby height</small>
           </h3>
           <div className="collection">
             {list.map((x, i) => (
@@ -557,11 +570,22 @@ export default function Studio() {
                 <Face colors={x.colors} />
                 {x.name}
                 <i />
-                <small>{+dimensions(x).height.toPrecision(4)}</small>
+                <small>
+                  {+dimensions(x).height.toPrecision(4)} /{" "}
+                  {
+                    +dimensions(
+                      modelForAge(x, true),
+                      (x.scale ?? 1) * BABY_PREVIEW_SCALE,
+                    ).height.toPrecision(4)
+                  }
+                </small>
               </button>
             ))}
           </div>
-          <small>Select a creature to view it on its own.</small>
+          <small>
+            Adult on the left, baby on the right. Heights are in blocks. Select
+            a creature to open Single view.
+          </small>
         </aside>
       )}
       <aside hidden={!current || inPack}>
@@ -799,6 +823,8 @@ export default function Studio() {
           c={c}
           pack={inPack ? current : undefined}
           onPackChange={setPackMode}
+          baby={baby}
+          onAgeChange={selectForm}
           cue={cue?.creature === c ? cue : undefined}
         />
       )}
@@ -984,89 +1010,125 @@ export default function Studio() {
             </>
           ) : (
             <>
-              <label>
-                Body part
-                <select
-                  value={p.id}
-                  onChange={(e) => pick(e.target.selectedIndex)}
+              <div className="row" role="group" aria-label="Model form">
+                <button
+                  type="button"
+                  aria-pressed={!baby}
+                  onClick={() => selectForm(false)}
                 >
-                  {c.parts.map((x) => (
-                    <option key={x.id}>{x.id}</option>
+                  Adult
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={baby}
+                  onClick={() => selectForm(true)}
+                >
+                  Baby
+                </button>
+              </div>
+              {baby && !c.babyParts ? (
+                <>
+                  <p>Default baby · 55% of the adult model.</p>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      edit({ babyParts: structuredClone(c.parts) })
+                    }
+                  >
+                    Copy adult parts to baby
+                  </button>
+                </>
+              ) : (
+                <div key={baby ? "baby" : "adult"}>
+                  {baby && <p>Custom baby model · rendered at 55%.</p>}
+                  <label>
+                    Body part
+                    <select
+                      value={p.id}
+                      onChange={(e) => pick(e.target.selectedIndex)}
+                    >
+                      {parts.map((x) => (
+                        <option key={x.id}>{x.id}</option>
+                      ))}
+                    </select>
+                  </label>
+                  <p>Parent: {p.parent ?? "Root"}</p>
+                  {(["size", "at"] as const).map((k) => (
+                    <div key={k}>
+                      <h4>{k === "size" ? "Size" : "Center"} · pixels</h4>
+                      <div className="row">
+                        {p[k].map((v, j) => (
+                          <label key={k + p.id + j + v}>
+                            {"XYZ"[j]}
+                            <input
+                              type="number"
+                              defaultValue={v}
+                              onBlur={(e) => {
+                                editParts((parts) =>
+                                  parts.map((x) =>
+                                    x === p
+                                      ? {
+                                          ...p,
+                                          [k]: p[k].map((n, i) =>
+                                            i === j ? +e.target.value : n,
+                                          ),
+                                        }
+                                      : x,
+                                  ),
+                                );
+                                e.target.value = String(v);
+                              }}
+                            />
+                          </label>
+                        ))}
+                      </div>
+                    </div>
                   ))}
-                </select>
-              </label>
-              <p>Parent: {p.parent ?? "Root"}</p>
-              {(["size", "at"] as const).map((k) => (
-                <div key={k}>
-                  <h4>{k === "size" ? "Size" : "Center"} · pixels</h4>
+                  <label>
+                    Motion
+                    <select
+                      value={p.motion}
+                      onChange={(e) =>
+                        editParts((parts) =>
+                          parts.map((x) =>
+                            x === p
+                              ? {
+                                  ...p,
+                                  motion: e.target.value as typeof p.motion,
+                                }
+                              : x,
+                          ),
+                        )
+                      }
+                    >
+                      {["fixed", "head", "tail", "wing", "leg"].map((x) => (
+                        <option key={x}>{x}</option>
+                      ))}
+                    </select>
+                  </label>
+                  <label>Material</label>
                   <div className="row">
-                    {p[k].map((v, j) => (
-                      <label key={k + p.id + j + v}>
-                        {"XYZ"[j]}
-                        <input
-                          type="number"
-                          defaultValue={v}
-                          onBlur={(e) => {
-                            edit({
-                              parts: c.parts.map((x) =>
-                                x === p
-                                  ? {
-                                      ...p,
-                                      [k]: p[k].map((n, i) =>
-                                        i === j ? +e.target.value : n,
-                                      ),
-                                    }
-                                  : x,
-                              ),
-                            });
-                            e.target.value = String(v);
-                          }}
-                        />
-                      </label>
+                    {c.colors.map((x, i) => (
+                      <button
+                        key={i}
+                        title={x}
+                        style={{
+                          background: x,
+                          width: "16%",
+                          outline: p.color === i ? "2px solid var(--text)" : "",
+                        }}
+                        onClick={() =>
+                          editParts((parts) =>
+                            parts.map((y) =>
+                              y === p ? { ...p, color: i } : y,
+                            ),
+                          )
+                        }
+                      />
                     ))}
                   </div>
                 </div>
-              ))}
-              <label>
-                Motion
-                <select
-                  value={p.motion}
-                  onChange={(e) =>
-                    edit({
-                      parts: c.parts.map((x) =>
-                        x === p
-                          ? { ...p, motion: e.target.value as typeof p.motion }
-                          : x,
-                      ),
-                    })
-                  }
-                >
-                  {["fixed", "head", "tail", "wing", "leg"].map((x) => (
-                    <option key={x}>{x}</option>
-                  ))}
-                </select>
-              </label>
-              <label>Material</label>
-              <div className="row">
-                {c.colors.map((x, i) => (
-                  <button
-                    key={i}
-                    title={x}
-                    style={{
-                      background: x,
-                      width: "16%",
-                      outline: p.color === i ? "2px solid var(--text)" : "",
-                    }}
-                    onClick={() =>
-                      edit({
-                        parts: c.parts.map((y) =>
-                          y === p ? { ...p, color: i } : y,
-                        ),
-                      })
-                    }
-                  />
-                ))}
-              </div>
+              )}
             </>
           )}
         </fieldset>

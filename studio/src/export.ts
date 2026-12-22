@@ -8,6 +8,7 @@ import { encode } from "fast-png";
 import {
   Creature,
   collision,
+  modelForAge,
   pack,
   pixels,
   sampleHop,
@@ -35,14 +36,8 @@ function manifest(
     dependencies: dependency ? [{ uuid: dependency, version }] : undefined,
   });
 }
-function bedrock(
-  c: Creature,
-  r: Files,
-  b: Files,
-  offsets: ReturnType<typeof surfaceOffsets>,
-  geyser: boolean,
-) {
-  const { id, parts, breed, tame, temperament } = c,
+function bedrock(c: Creature, r: Files, b: Files, geyser: boolean) {
+  const { id, breed, tame, temperament } = c,
     identifier = "studio:" + id,
     geometry = "geometry.studio." + id,
     animation = "animation.studio." + id,
@@ -108,7 +103,23 @@ function bedrock(
     const loop = loopTrigger(clips, name);
     if (loop !== name) conditions[loop] = `(${conditions[loop]}) || (${test})`;
   }
-  const { pivots, legs, drop } = rig(parts);
+  const baby = c.babyParts && modelForAge(c, true);
+  const ageQuery = geyser ? `${property("baby_model")} == 1` : "query.is_baby";
+  const models = [c, ...(baby ? [baby] : [])].map((model, i) => {
+    const parts = model.parts;
+    const names = new Map(parts.map((p, j) => [p.id, i ? `baby_${j}` : p.id]));
+    // Make age-specific bone names disjoint, even if a user picked baby_0.
+    if (i) {
+      const used = new Set(c.parts.map((p) => p.id));
+      for (const [id, name] of names) {
+        let key = name;
+        while (used.has(key)) key += "_";
+        names.set(id, key);
+        used.add(key);
+      }
+    }
+    return { model, names, ...rig(parts) };
+  });
   const stride = `math.sin(query.life_time * ${((7 * 180) / Math.PI) * c.tempo})`;
   const wave = `${stride} * ${c.swing}`;
   const moving = geyser
@@ -121,31 +132,36 @@ function bedrock(
   const fast = geyser
     ? `(${movement} == 2)`
     : "math.clamp((query.modified_move_speed - 0.5) * 2, 0, 1)";
-  const height = `${conditions.sit} ? ${-drop} : (${moving} ? (0.28 + 0.2 * ${fast}) * ${stride} * ${stride} : 0.08 * math.sin(query.life_time * ${((2 * 180) / Math.PI) * c.tempo}))`;
-  function legRotation(id: string) {
-    const leg = legs.get(id);
-    return leg
-      ? `${conditions.sit} ? ${-leg.tuck} : (${moving} ? ${-leg.stride} * ${stride} * math.min(85, ${c.swing} * (1 + 0.3 * ${fast})) : 0)`
-      : 0;
-  }
   const preset = Object.fromEntries(
-    parts.map((p) => [
-      p.id,
-      {
-        position: p.parent ? undefined : [0, height, 0],
-        rotation: [
-          legRotation(p.id),
-          p.motion === "head"
-            ? "query.target_y_rotation"
-            : p.motion === "tail"
-              ? wave
-              : 0,
-          p.motion === "wing"
-            ? `${wave} * ${Math.sign(p.at[0])} * ((${conditions.fly}) ? 1 : 0.25)`
-            : 0,
-        ],
-      },
-    ]),
+    models.flatMap(({ model, names, legs, drop }) => {
+      const height = `${conditions.sit} ? ${-drop} : (${moving} ? (0.28 + 0.2 * ${fast}) * ${stride} * ${stride} : 0.08 * math.sin(query.life_time * ${((2 * 180) / Math.PI) * c.tempo}))`;
+      function legRotation(id: string) {
+        const leg = legs.get(id);
+        return leg
+          ? `${conditions.sit} ? ${-leg.tuck} : (${moving} ? ${-leg.stride} * ${stride} * math.min(85, ${c.swing} * (1 + 0.3 * ${fast})) : 0)`
+          : 0;
+      }
+      return model.parts.map(
+        (p) =>
+          [
+            names.get(p.id)!,
+            {
+              position: p.parent ? undefined : [0, height, 0],
+              rotation: [
+                legRotation(p.id),
+                p.motion === "head"
+                  ? "query.target_y_rotation"
+                  : p.motion === "tail"
+                    ? wave
+                    : 0,
+                p.motion === "wing"
+                  ? `${wave} * ${Math.sign(p.at[0])} * ((${conditions.fly}) ? 1 : 0.25)`
+                  : 0,
+              ],
+            },
+          ] as const,
+      );
+    }),
   );
   const custom: Record<string, unknown> = {};
   const aliases: Record<string, string> = { move: animation };
@@ -171,39 +187,47 @@ function bedrock(
       for (const [id, bone] of Object.entries(preset))
         channels[id] = { ...bone };
     }
-    for (const {
-      part,
-      frames,
-      times,
-      interpolation,
-      offsets,
-      scales,
-    } of clip.tracks) {
-      function keys(values: number[][]) {
-        if (values.length === 1) return values[0];
-        return Object.fromEntries(
-          [...values, values[0]].map((v, i) => [
-            (duration * (times?.[i] ?? i / values.length)).toFixed(5),
-            interpolation === "step" && i ? { pre: values[i - 1], post: v } : v,
+    for (const { model, names } of models) {
+      const ageClip = model.animations!.find(
+        (a) => a.trigger === clip.trigger,
+      )!;
+      for (const {
+        part,
+        frames,
+        times,
+        interpolation,
+        offsets,
+        scales,
+      } of ageClip.tracks) {
+        function keys(values: number[][]) {
+          if (values.length === 1) return values[0];
+          return Object.fromEntries(
+            [...values, values[0]].map((v, i) => [
+              (duration * (times?.[i] ?? i / values.length)).toFixed(5),
+              interpolation === "step" && i
+                ? { pre: values[i - 1], post: v }
+                : v,
+            ]),
+          );
+        }
+        // Geometry reflects Z, so rotation signs flip on the other two axes.
+        const bone = (channels[names.get(part)!] ??= {});
+        bone.rotation = keys(frames.map(([x, y, z]) => [-x, -y, z]));
+        if (offsets)
+          bone.position = keys(offsets.map(([x, y, z]) => [x, y, -z]));
+        if (scales) bone.scale = keys(scales.map((k) => [k, k, k]));
+      }
+      if (clip.hopHeight) {
+        const id = names.get(model.parts[0].id)!;
+        if (!Object.hasOwn(channels, id)) channels[id] = {};
+        const root = channels[id];
+        root.position = Object.fromEntries(
+          Array.from({ length: 17 }, (_, i) => [
+            ((duration * i) / 16).toFixed(5),
+            [0, sampleHop(clip, i / 16), 0],
           ]),
         );
       }
-      // Geometry reflects Z, so rotation signs flip on the other two axes.
-      const bone = (channels[part] ??= {});
-      bone.rotation = keys(frames.map(([x, y, z]) => [-x, -y, z]));
-      if (offsets) bone.position = keys(offsets.map(([x, y, z]) => [x, y, -z]));
-      if (scales) bone.scale = keys(scales.map((k) => [k, k, k]));
-    }
-    if (clip.hopHeight) {
-      const id = parts[0].id;
-      if (!Object.hasOwn(channels, id)) channels[id] = {};
-      const root = channels[id];
-      root.position = Object.fromEntries(
-        Array.from({ length: 17 }, (_, i) => [
-          ((duration * i) / 16).toFixed(5),
-          [0, sampleHop(clip, i / 16), 0],
-        ]),
-      );
     }
     custom[key] = {
       loop: !reaction(clip.trigger),
@@ -308,38 +332,42 @@ function bedrock(
     aliases.playback = key;
     animate = ["playback"];
   }
-  const bones = parts.map((p) => {
-    const [x, y, z] = pivots.get(p.id)!;
-    const pivot = [x, y, -z];
+  const geometries = models.map(({ model, names, pivots }, i) => {
+    const offsets = surfaceOffsets(model.parts);
+    const bones = model.parts.map((p) => {
+      const [x, y, z] = pivots.get(p.id)!;
+      const pivot = [x, y, -z];
+      return {
+        name: names.get(p.id)!,
+        parent: p.parent ? names.get(p.parent) : undefined,
+        pivot,
+        cubes: [
+          {
+            origin: [p.at[0], p.at[1], -p.at[2]].map(
+              (x, i) => x - p.size[i] / 2,
+            ),
+            size: p.size,
+            inflate: offsets.get(p),
+            uv: [0, p.color * 64],
+          },
+        ],
+      };
+    });
     return {
-      name: p.id,
-      parent: p.parent ?? undefined,
-      pivot,
-      cubes: [
-        {
-          origin: [p.at[0], p.at[1], -p.at[2]].map((x, i) => x - p.size[i] / 2),
-          size: p.size,
-          inflate: offsets.get(p),
-          uv: [0, p.color * 64],
-        },
-      ],
+      description: {
+        identifier: i ? `${geometry}.baby` : geometry,
+        texture_width: 256,
+        texture_height: 512,
+        visible_bounds_width: 9,
+        visible_bounds_height: 9,
+        visible_bounds_offset: [0, 1, 0],
+      },
+      bones,
     };
   });
   r[`models/entity/${id}.geo.json`] = json({
     format_version: "1.12.0",
-    "minecraft:geometry": [
-      {
-        description: {
-          identifier: geometry,
-          texture_width: 256,
-          texture_height: 512,
-          visible_bounds_width: 9,
-          visible_bounds_height: 9,
-          visible_bounds_offset: [0, 1, 0],
-        },
-        bones,
-      },
-    ],
+    "minecraft:geometry": geometries,
   });
   r[`entity/${id}.entity.json`] = json({
     format_version: "1.10.0",
@@ -348,7 +376,10 @@ function bedrock(
         identifier,
         materials: { default: "entity_alphatest" },
         textures: { default: "textures/entity/" + id },
-        geometry: { default: geometry },
+        geometry: {
+          default: geometry,
+          ...(baby && { baby: `${geometry}.baby` }),
+        },
         animations: aliases,
         scripts: {
           animate,
@@ -371,7 +402,16 @@ function bedrock(
     format_version: "1.8.0",
     render_controllers: {
       [controller]: {
-        geometry: "Geometry.default",
+        ...(baby && {
+          arrays: {
+            geometries: {
+              "Array.forms": ["Geometry.default", "Geometry.baby"],
+            },
+          },
+        }),
+        geometry: baby
+          ? `Array.forms[${ageQuery} ? 1 : 0]`
+          : "Geometry.default",
         materials: [{ "*": "Material.default" }],
         textures: ["Texture.default"],
       },
@@ -813,56 +853,59 @@ export function bundle(
     j[
       `assets/studio/textures/${target === "Paper" ? "item" : "entity"}/${id}.png`
     ] = r[`textures/entity/${id}.png`] = texture;
-    const offsets = surfaceOffsets(c.parts);
-    bedrock(c, r, b, offsets, target === "Paper");
+    bedrock(c, r, b, target === "Paper");
     if (target === "Paper") {
-      // Rigid descendants share their closest animated ancestor's display.
-      const groups = new Map<string, Creature["parts"]>([[id, c.parts]]);
-      {
+      for (const isBaby of c.babyParts ? [false, true] : [false]) {
+        const model = modelForAge(c, isBaby);
+        const offsets = surfaceOffsets(model.parts);
+        // Rigid descendants share their closest animated ancestor's display.
+        const base = isBaby ? `${id}/baby` : id;
+        const groups = new Map<string, Creature["parts"]>();
+        if (!isBaby) groups.set(id, model.parts);
         const moving = new Set(
-          (c.animations ?? []).flatMap((a) => a.tracks.map((t) => t.part)),
+          (model.animations ?? []).flatMap((a) => a.tracks.map((t) => t.part)),
         );
         const owners = new Map<string, string>();
-        for (const part of c.parts) {
+        for (const part of model.parts) {
           const owner =
             !part.parent || part.motion !== "fixed" || moving.has(part.id)
               ? part.id
               : owners.get(part.parent)!;
           owners.set(part.id, owner);
-          const path = `${id}/${owner}`;
+          const path = `${base}/${owner}`;
           if (!groups.has(path)) groups.set(path, []);
           groups.get(path)!.push(part);
         }
-      }
-      for (const [path, parts] of groups) {
-        j[`assets/studio/items/${path}.json`] = json({
-          model: { type: "minecraft:model", model: "studio:item/" + path },
-        });
-        j[`assets/studio/models/item/${path}.json`] = json({
-          textures: {
-            skin: "studio:item/" + id,
-            particle: "studio:item/" + id,
-          },
-          elements: parts.map((p) => {
-            const point = (s: number) =>
-              p.at.map(
-                (v, i) => 8 + (v + s * (p.size[i] / 2 + offsets.get(p)!)) / 4,
-              );
-            return {
-              from: point(-1),
-              to: point(1),
-              faces: Object.fromEntries(
-                ["north", "south", "east", "west", "up", "down"].map((f) => [
-                  f,
-                  {
-                    texture: "#skin",
-                    uv: [0, p.color * 2, 1, p.color * 2 + 1],
-                  },
-                ]),
-              ),
-            };
-          }),
-        });
+        for (const [path, parts] of groups) {
+          j[`assets/studio/items/${path}.json`] = json({
+            model: { type: "minecraft:model", model: "studio:item/" + path },
+          });
+          j[`assets/studio/models/item/${path}.json`] = json({
+            textures: {
+              skin: "studio:item/" + id,
+              particle: "studio:item/" + id,
+            },
+            elements: parts.map((p) => {
+              const point = (s: number) =>
+                p.at.map(
+                  (v, i) => 8 + (v + s * (p.size[i] / 2 + offsets.get(p)!)) / 4,
+                );
+              return {
+                from: point(-1),
+                to: point(1),
+                faces: Object.fromEntries(
+                  ["north", "south", "east", "west", "up", "down"].map((f) => [
+                    f,
+                    {
+                      texture: "#skin",
+                      uv: [0, p.color * 2, 1, p.color * 2 + 1],
+                    },
+                  ]),
+                ),
+              };
+            }),
+          });
+        }
       }
     }
   }
