@@ -16,6 +16,7 @@ Generated longnosemonkey-java.zip (sha1 8ede58885b5123d0044e8c6a1ec7ab1ea94c54b5
 > Task :assemble
 > Task :compileTestJava
 > Task :testClasses
+Failed connection handshake with /127.0.0.1:50395: Peer closed the connection during the connection handshake
 
 > Task :test
 
