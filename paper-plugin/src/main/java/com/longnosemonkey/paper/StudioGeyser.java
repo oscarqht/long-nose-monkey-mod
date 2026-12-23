@@ -37,7 +37,7 @@ final class StudioGeyser {
     }
 
     @SuppressWarnings("removal") // Geyser runs asynchronous entity lookups on the viewer's session thread.
-    static StudioService.Publisher register(JavaPlugin plugin, Set<String> ids, Map<UUID,String> species, Map<UUID,ViewState> states) {
+    static StudioService.Publisher register(JavaPlugin plugin, List<java.nio.file.Path> packs, Set<String> ids, Map<UUID,String> species, Map<UUID,ViewState> states) {
         var bus = GeyserApi.api().eventBus();
         var registrar = EventRegistrar.of(plugin);
         var defs = new ConcurrentHashMap<String, CustomEntityDefinition>();
@@ -58,8 +58,15 @@ final class StudioGeyser {
             event.register(def);
             defs.put(id, def);
         }));
-        bus.subscribe(registrar, GeyserDefineResourcePacksEvent.class, event -> event.register(
-            ResourcePack.create(PackCodec.path(plugin.getDataFolder().toPath().resolve("studio-geyser.zip")))));
+        bus.subscribe(registrar, GeyserDefineResourcePacksEvent.class, event -> {
+            for (var path : packs) {
+                try {
+                    event.register(ResourcePack.create(PackCodec.path(path)));
+                } catch (Exception e) {
+                    plugin.getLogger().warning("Cannot register Studio resource pack " + path + ": " + e);
+                }
+            }
+        });
         bus.subscribe(registrar, ServerSpawnEntityEvent.class, event -> {
             String id = species.get(event.uuid());
             var def = id == null ? null : defs.get(id);

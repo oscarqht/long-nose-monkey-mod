@@ -5,7 +5,6 @@ import com.destroystokyo.paper.event.entity.EntityRemoveFromWorldEvent;
 import com.destroystokyo.paper.event.server.ServerTickEndEvent;
 import com.longnosemonkey.CreatureEngine.State;
 import com.longnosemonkey.CreatureRig;
-import com.longnosemonkey.CreaturePack;
 import com.longnosemonkey.CreaturePack.Spec;
 import io.papermc.paper.event.player.PrePlayerAttackEntityEvent;
 import java.util.*;
@@ -23,7 +22,8 @@ import org.bukkit.plugin.java.JavaPlugin;
 final class StudioService implements Listener {
     private final JavaPlugin plugin;
     private final NamespacedKey key;
-    private final Map<String, Spec> specs = new LinkedHashMap<>();
+    final StudioPacks packs;
+    private final Map<String, Spec> specs;
     private final Map<UUID, String> species = new ConcurrentHashMap<>();
     private final Map<UUID, Rig> rigs = new HashMap<>();
     private final Map<UUID, Wolf> targets = new HashMap<>();
@@ -37,10 +37,11 @@ final class StudioService implements Listener {
     StudioService(JavaPlugin plugin) {
         this.plugin = plugin;
         key = new NamespacedKey(plugin, "studio");
-        for (Spec s : CreaturePack.load(plugin.getDataFolder().toPath().resolve("creatures.json"))) specs.put(s.id(), s);
+        packs = new StudioPacks(plugin.getDataFolder().toPath(), plugin.getLogger());
+        specs = packs.specs;
     }
     void registerGeyser() {
-        if (!specs.isEmpty()) publisher = StudioGeyser.register(plugin, specs.keySet(), species, states);
+        if (!specs.isEmpty()) publisher = StudioGeyser.register(plugin, packs.bedrock, specs.keySet(), species, states);
     }
     void enable(Viewers viewers) {
         this.viewers = viewers;
@@ -296,5 +297,8 @@ final class StudioService implements Listener {
             Bukkit.getOnlinePlayers().forEach(p -> p.showEntity(plugin, r.wolf));
         }
     }
-    void close() { List.copyOf(rigs.keySet()).forEach(this::remove); }
+    void close() {
+        packs.close();
+        List.copyOf(rigs.keySet()).forEach(this::remove);
+    }
 }

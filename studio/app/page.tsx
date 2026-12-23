@@ -53,7 +53,7 @@ const targets = {
   Fabric:
     "Minecraft 26.3 + Fabric API. Add the .jar directly to Mods on both sides. Includes Long-Nose Monkey; disable older copies. Restart and search Creative → Spawn Eggs.",
   Paper:
-    "Java resource pack + Geyser pack and plugin. Studio AI with optional fitted collision. Custom poses require the updated loader and matching resource packs.",
+    "Stop Paper in MCAI. Upload the LongNoseMonkey plugin JAR once, then upload each Paper + Geyser ZIP under Plugin settings → Creature packs. Leave ZIPs intact and start Paper.",
   Bedrock:
     "Standalone add-on. Native locomotion, breeding, spawn eggs and biome tags. No Java loader required.",
 };
@@ -331,9 +331,22 @@ export default function Studio() {
       );
     }
   }
-  async function download(target: keyof typeof targets) {
+  function saveDownload(blob: Blob, filename: string) {
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = filename;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  }
+  async function download(target: keyof typeof targets | "Paper plugin") {
     setExportError("");
     try {
+      if (target === "Paper plugin") {
+        const url = process.env.NEXT_PUBLIC_PAPER_LOADER!;
+        const response = await fetch(url);
+        if (!response.ok) throw Error("Paper loader not available");
+        return saveDownload(await response.blob(), url.split("/").pop()!);
+      }
       const { bundle, fabricJar } = await import("../src/export");
       let bytes: Uint8Array;
       if (target === "Fabric") {
@@ -343,9 +356,7 @@ export default function Studio() {
         if (!response.ok) throw Error("Fabric loader not available");
         bytes = fabricJar(new Uint8Array(await response.arrayBuffer()), list);
       } else bytes = bundle(target, list);
-      const a = document.createElement("a");
-      a.href = URL.createObjectURL(new Blob([new Uint8Array(bytes)]));
-      a.download =
+      const filename =
         (current.name === "Woodland Pack"
           ? "woodland"
           : current.name.replace(/[^\p{L}\d_-]+/gu, "-")) +
@@ -356,8 +367,7 @@ export default function Studio() {
           : target === "Fabric"
             ? ".jar"
             : ".zip");
-      a.click();
-      setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+      saveDownload(new Blob([new Uint8Array(bytes)]), filename);
     } catch (error) {
       setExportError(
         error instanceof RangeError
@@ -1292,6 +1302,11 @@ export default function Studio() {
                       <Download />
                       {t === "Paper" ? "Paper + Geyser" : t}
                     </button>
+                    {t === "Paper" && (
+                      <button onClick={() => download("Paper plugin")}>
+                        <Download /> Paper plugin JAR
+                      </button>
+                    )}
                     <p>{targets[t]}</p>
                   </div>
                 ))}

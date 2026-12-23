@@ -129,7 +129,7 @@ public final class LongNoseMonkeyPlugin extends JavaPlugin implements Listener {
 		this.sendToLoopback = c.getBoolean("send-to-loopback-players", false);
 		this.prompt = Component.text(c.getString("prompt", "The Long-Nose Monkey needs a small resource pack."));
 		try {
-			this.pack = PackService.fromResource(getResource("packs/" + PackGenerator.JAVA_PACK), getLogger());
+			this.pack = new PackService(this.studio.packs.javaPack(getResource("packs/" + PackGenerator.JAVA_PACK)), getLogger());
 			List<String> bound = this.pack.start(c.getStringList("bind-addresses"), c.getInt("port", 25599), c.getString("public-host", "tailscale"));
 			getLogger().info("Serving Java resource pack (" + this.pack.size() + " bytes) on " + bound + " port " + c.getInt("port", 25599) + " as " + this.pack.url());
 		} catch (IOException e) {

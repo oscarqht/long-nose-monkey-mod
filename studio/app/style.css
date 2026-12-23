@@ -527,6 +527,14 @@ header .packSelect {
 .modal form button {
   margin-top: 16px;
 }
+.modal .primary,
+.modal .primary + button {
+  display: inline-flex;
+  vertical-align: middle;
+}
+.modal .primary + button {
+  margin-left: 8px;
+}
 .modal button {
   overflow-wrap: anywhere;
 }
