@@ -30,7 +30,8 @@ public final class StudioProbe extends JavaPlugin implements Listener {
         for (var display : displays) {
             var t = display.getTransformation();
             var matrix = new Matrix4f().translation(t.getTranslation()).rotate(t.getLeftRotation())
-                    .scale(t.getScale()).rotate(t.getRightRotation());
+                    .scale(t.getScale()).rotate(t.getRightRotation())
+                    .rotateY((float) Math.PI); // Java client item rotation
             switch (display.getItemStack().getItemMeta().getItemModel().getKey()) {
                 case "hopper/body" -> body = matrix;
                 case "hopper/leg" -> leg = matrix;

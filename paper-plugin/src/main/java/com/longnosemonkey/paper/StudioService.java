@@ -181,7 +181,7 @@ final class StudioService implements Listener {
                 // The pose builder returns fresh matrices; avoid decomposing and
                 // sending identical transforms while a joint holds its pose.
                 if (!matrix.equals(r.lastPose.put(entry.getKey(), matrix)))
-                    display.setTransformationMatrix(matrix);
+                    display.setTransformationMatrix(StudioPose.displayMatrix(matrix));
             }
             if (changeModel) {
                 Rig visible = r;

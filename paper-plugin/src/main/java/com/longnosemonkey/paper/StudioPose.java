@@ -9,6 +9,12 @@ import java.util.Map;
 import org.joml.Matrix4f;
 
 final class StudioPose {
+    static Matrix4f displayMatrix(Matrix4f pose) {
+        // Java rotates the item 180° about Y before applying the display transform.
+        // Cancel it in item space, without rotating joint pivots or mutating shared poses.
+        return new Matrix4f(pose).rotateY((float) Math.PI);
+    }
+
     // Item coordinates are absolute at quarter scale. Compose local rotations
     // parent-first; untracked descendants share the nearest moving display.
     static Map<String, Matrix4f> transforms(Spec spec, CreatureRig rig, Clip clip, int ticks,

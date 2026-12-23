@@ -12,6 +12,18 @@ import static org.junit.jupiter.api.Assertions.*;
 class StudioPackTest {
     @TempDir Path directory;
 
+    @Test void javaDisplayKeepsSnoutForwardAndPreservesAnimatedPivot() {
+        var pose = new org.joml.Matrix4f().scale(4).translate(0.05f, 0, -0.1f).rotateY(0.2f);
+        var original = new org.joml.Matrix4f(pose);
+        var snout = new org.joml.Vector3f(0, 4, 15).div(64);
+        var tail = new org.joml.Vector3f(-2, 7, -27).div(64);
+        var rendered = StudioPose.displayMatrix(pose).rotateY((float) Math.PI);
+        assertEquals(original, pose);
+        assertEquals(0, original.transformPosition(new org.joml.Vector3f(snout))
+            .distance(rendered.transformPosition(snout)), 1e-5);
+        assertTrue(snout.z > rendered.transformPosition(tail).z);
+    }
+
     @Test void missingPackIsOptional() {
         assertTrue(CreaturePack.load(directory.resolve("creatures.json")).isEmpty());
     }
