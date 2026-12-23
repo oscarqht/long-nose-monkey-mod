@@ -108,6 +108,8 @@ Other sections: `physics.fallDamage`, `behavior.followOwner`, `behavior.wander`,
 
 **Behavior → Taming item** supports all 40 foods from Minecraft 26.3’s A Balanced Diet, plus cake, wheat and bone. Choose `none` to disable taming. Use `cookie` to tame by feeding cookies. A held-item lure and **Follow owner** are separate settings; breeding choices are unchanged. The editor, chat and Java loaders share [one item catalog](src/taming-items.json). Re-export Fabric mods or update the separate Fabric/Paper loader before using newly supported items.
 
+**Dyeable collars:** Ask Studio to add separate collar geometry, or select an existing collar part under **Body part** and enable **Show as a dyeable collar when tamed**. Set a taming item first. Mark each collar part on the adult and on any separate baby model that should wear one. The editor shows the default red collar; in-game it is hidden until the creature is tamed. The owner can use any of the 16 dyes on the creature. Re-export the pack and update the Fabric or Paper loader where applicable.
+
 Open **Behavior → Advanced behavior**. In a v1 definition, these four optional fields live under `engine`. Values are data, not executable scripts.
 
 - **Personality** (`personality`): sliders store fractions from 0 to 1. Curiosity and sociability attract the creature to players and its own species. Aggression and territoriality set wild attack ranges around the creature and its home. Courage controls retreat, loyalty affects follow distance and owner defense, and playfulness adds bursts of movement. Rules override these defaults.

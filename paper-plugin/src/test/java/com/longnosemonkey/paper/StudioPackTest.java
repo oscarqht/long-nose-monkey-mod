@@ -72,6 +72,12 @@ class StudioPackTest {
         assertEquals(spec.id(), baby.id());
         assertEquals(spec.worldHeight(), baby.worldHeight());
         assertSame(spec, spec.modelForAge(false));
+        assertFalse(spec.hasCollar(), "legacy packs have no collar");
+        Files.writeString(file, json.replace("\"kit_body\",\"parent\"", "\"kit_body\",\"collar\":true,\"parent\""));
+        var collared = CreaturePack.load(file).getFirst();
+        assertTrue(collared.hasCollar());
+        assertEquals(0, collared.parts().getFirst().textureRow());
+        assertEquals(6, collared.modelForAge(true).parts().getFirst().textureRow());
         Files.writeString(file, json.replace("[5,6,5]", "[0,6,5]"));
         assertThrows(IllegalArgumentException.class, () -> CreaturePack.load(file));
     }

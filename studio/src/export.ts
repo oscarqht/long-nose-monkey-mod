@@ -2,6 +2,7 @@ import { bedrockCombat } from "./bedrock-combat";
 import { bedrockMotion } from "./bedrock-motion";
 import { loopTrigger, reaction } from "./engine";
 import { rig } from "./rig";
+import { collarDyes, hasCollar, redDye, textureRow } from "./collar";
 import { uuidV4 } from "./uuid";
 import { strToU8, strFromU8, unzipSync, zipSync } from "fflate";
 import { encode } from "fast-png";
@@ -42,6 +43,15 @@ function bedrock(c: Creature, r: Files, b: Files, geyser: boolean) {
     geometry = "geometry.studio." + id,
     animation = "animation.studio." + id,
     controller = "controller.render.studio." + id;
+  const collar = hasCollar(c);
+  const collarTextures = collar
+    ? Object.fromEntries(
+        collarDyes.map((_, i) => [
+          `collar_${i}`,
+          `textures/entity/${id}.collar_${i}`,
+        ]),
+      )
+    : {};
   const clips = (c.animations ?? []).filter((a) => !reaction(a.trigger));
   const standing = "!query.is_sitting";
   const airborne = "!query.is_on_ground && !query.is_in_water";
@@ -348,7 +358,7 @@ function bedrock(c: Creature, r: Files, b: Files, geyser: boolean) {
             ),
             size: p.size,
             inflate: offsets.get(p),
-            uv: [0, p.color * 64],
+            uv: [0, textureRow(p) * 64],
           },
         ],
       };
@@ -375,7 +385,7 @@ function bedrock(c: Creature, r: Files, b: Files, geyser: boolean) {
       description: {
         identifier,
         materials: { default: "entity_alphatest" },
-        textures: { default: "textures/entity/" + id },
+        textures: { default: "textures/entity/" + id, ...collarTextures },
         geometry: {
           default: geometry,
           ...(baby && { baby: `${geometry}.baby` }),
@@ -402,18 +412,30 @@ function bedrock(c: Creature, r: Files, b: Files, geyser: boolean) {
     format_version: "1.8.0",
     render_controllers: {
       [controller]: {
-        ...(baby && {
+        ...((baby || collar) && {
           arrays: {
-            geometries: {
-              "Array.forms": ["Geometry.default", "Geometry.baby"],
-            },
+            ...(baby && {
+              geometries: {
+                "Array.forms": ["Geometry.default", "Geometry.baby"],
+              },
+            }),
+            ...(collar && {
+              textures: {
+                "Array.collars": [
+                  "Texture.default",
+                  ...Object.keys(collarTextures).map((key) => `Texture.${key}`),
+                ],
+              },
+            }),
           },
         }),
         geometry: baby
           ? `Array.forms[${ageQuery} ? 1 : 0]`
           : "Geometry.default",
         materials: [{ "*": "Material.default" }],
-        textures: ["Texture.default"],
+        textures: [
+          collar ? `Array.collars[${property("collar")}]` : "Texture.default",
+        ],
       },
     },
   });
@@ -646,6 +668,19 @@ function bedrock(c: Creature, r: Files, b: Files, geyser: boolean) {
       },
     });
   }
+  if (collar && !geyser) {
+    properties["studio:collar"] = {
+      type: "int",
+      range: [0, collarDyes.length],
+      default: 0,
+      client_sync: true,
+    };
+    for (const [i, [name]] of collarDyes.entries()) {
+      nativeEvents[`studio:dye_${name}`] = {
+        set_property: { "studio:collar": i + 1 },
+      };
+    }
+  }
   b[`entities/${id}.json`] = json({
     format_version: "1.21.0",
     "minecraft:entity": {
@@ -669,6 +704,36 @@ function bedrock(c: Creature, r: Files, b: Files, geyser: boolean) {
         "studio:tamed": {
           "minecraft:is_tamed": {},
           "minecraft:sittable": {},
+          ...(collar &&
+            !geyser && {
+              "minecraft:interact": {
+                interactions: collarDyes.map(([name], i) => ({
+                  on_interact: {
+                    filters: {
+                      all_of: [
+                        { test: "is_owner", subject: "other", value: true },
+                        {
+                          test: "has_equipment",
+                          subject: "other",
+                          domain: "hand",
+                          value: `minecraft:${name}_dye`,
+                        },
+                        {
+                          test: "int_property",
+                          domain: "studio:collar",
+                          operator: "!=",
+                          value: i + 1,
+                        },
+                      ],
+                    },
+                    event: `studio:dye_${name}`,
+                    target: "self",
+                  },
+                  use_item: true,
+                  interact_text: "action.interact.dye",
+                })),
+              },
+            }),
           "minecraft:behavior.stay_while_sitting": { priority: 1 },
           "minecraft:behavior.follow_owner":
             engine?.behavior?.followOwner === false
@@ -706,6 +771,8 @@ function bedrock(c: Creature, r: Files, b: Files, geyser: boolean) {
         "studio:tamed": {
           remove: { component_groups: ["studio:wild"] },
           add: { component_groups: ["studio:tamed"] },
+          ...(collar &&
+            !geyser && { set_property: { "studio:collar": redDye + 1 } }),
         },
       },
     },
@@ -845,16 +912,25 @@ export function bundle(
   );
   for (const c of data.creatures) {
     const { id } = c,
-      texture = encode({
-        width: 256,
-        height: 512,
-        channels: 4,
-        data: pixels(c),
-      });
+      atlas = (collarRgb?: number) =>
+        encode({
+          width: 256,
+          height: 512,
+          channels: 4,
+          data: pixels(c, collarRgb),
+        }),
+      texture = atlas();
     j[
       `assets/studio/textures/${target === "Paper" ? "item" : "entity"}/${id}.png`
-    ] = r[`textures/entity/${id}.png`] = texture;
-    bedrock(c, r, b, target === "Paper");
+    ] = target === "Paper" && hasCollar(c) ? atlas(0xffffff) : texture;
+    if (target !== "Fabric") r[`textures/entity/${id}.png`] = texture;
+    if (hasCollar(c))
+      collarDyes.forEach(([, rgb], i) => {
+        const path = `textures/entity/${id}.collar_${i}.png`;
+        if (target === "Fabric") j[`assets/studio/${path}`] = atlas(rgb);
+        else r[path] = atlas(rgb);
+      });
+    if (target !== "Fabric") bedrock(c, r, b, target === "Paper");
     if (target === "Paper") {
       for (const isBaby of c.babyParts ? [false, true] : [false]) {
         const model = modelForAge(c, isBaby);
@@ -878,33 +954,67 @@ export function bundle(
           groups.get(path)!.push(part);
         }
         for (const [path, parts] of groups) {
-          j[`assets/studio/items/${path}.json`] = json({
-            model: { type: "minecraft:model", model: "studio:item/" + path },
+          const item = (key: string) => ({
+            type: "minecraft:model",
+            model: "studio:item/" + key,
           });
-          j[`assets/studio/models/item/${path}.json`] = json({
-            textures: {
-              skin: "studio:item/" + id,
-              particle: "studio:item/" + id,
-            },
-            elements: parts.map((p) => {
-              const point = (s: number) =>
-                p.at.map(
-                  (v, i) => 8 + (v + s * (p.size[i] / 2 + offsets.get(p)!)) / 4,
-                );
-              return {
-                from: point(-1),
-                to: point(1),
-                faces: Object.fromEntries(
-                  ["north", "south", "east", "west", "up", "down"].map((f) => [
-                    f,
-                    {
-                      texture: "#skin",
-                      uv: [0, p.color * 2, 1, p.color * 2 + 1],
-                    },
-                  ]),
-                ),
-              };
-            }),
+          const variant = `${id}/_collar/${path.slice(id.length + 1) || "_whole"}`;
+          const hasDyeablePart = parts.some((p) => p.collar);
+          const writeModel = (key: string, parts: Creature["parts"]) => {
+            j[`assets/studio/models/item/${key}.json`] = json({
+              textures: {
+                skin: "studio:item/" + id,
+                particle: "studio:item/" + id,
+              },
+              elements: parts.map((p) => {
+                const point = (s: number) =>
+                  p.at.map(
+                    (v, i) =>
+                      8 + (v + s * (p.size[i] / 2 + offsets.get(p)!)) / 4,
+                  );
+                return {
+                  from: point(-1),
+                  to: point(1),
+                  faces: Object.fromEntries(
+                    ["north", "south", "east", "west", "up", "down"].map(
+                      (f) => [
+                        f,
+                        {
+                          texture: "#skin",
+                          uv: [0, textureRow(p) * 2, 1, textureRow(p) * 2 + 1],
+                          ...(p.collar && { tintindex: 0 }),
+                        },
+                      ],
+                    ),
+                  ),
+                };
+              }),
+            });
+          };
+          const wild = hasDyeablePart ? parts.filter((p) => !p.collar) : parts;
+          if (wild.length) writeModel(path, wild);
+          if (hasDyeablePart) writeModel(variant, parts);
+          j[`assets/studio/items/${path}.json`] = json({
+            model: hasDyeablePart
+              ? {
+                  type: "minecraft:condition",
+                  property: "minecraft:custom_model_data",
+                  index: 0,
+                  on_false: wild.length
+                    ? item(path)
+                    : { type: "minecraft:empty" },
+                  on_true: {
+                    ...item(variant),
+                    tints: [
+                      {
+                        type: "minecraft:custom_model_data",
+                        index: 0,
+                        default: 0xff000000 | collarDyes[redDye][1],
+                      },
+                    ],
+                  },
+                }
+              : item(path),
           });
         }
       }

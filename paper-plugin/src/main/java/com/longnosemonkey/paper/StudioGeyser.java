@@ -21,10 +21,11 @@ final class StudioGeyser {
     private record Properties(GeyserIntEntityProperty action, GeyserIntEntityProperty sequence,
                               GeyserIntEntityProperty elapsed, GeyserIntEntityProperty movement,
                               GeyserIntEntityProperty phase, GeyserIntEntityProperty airborne,
-                              GeyserIntEntityProperty baby) {
+                              GeyserIntEntityProperty baby, GeyserIntEntityProperty collar) {
         void apply(GeyserEntity entity, ViewState state) {
             if (state == null) return;
             entity.updateProperty(baby, state.baby() ? 1 : 0);
+            entity.updateProperty(collar, state.collar());
             var s = state.playback();
             if (s == null) return;
             entity.updateProperty(action, s.action());
@@ -51,7 +52,8 @@ final class StudioGeyser {
                 event.registerIntegerProperty(type, Identifier.of("studio", "movement_state"), 0, 7, 0),
                 event.registerIntegerProperty(type, Identifier.of("studio", "health_phase"), 0, 4, 0),
                 event.registerIntegerProperty(type, Identifier.of("studio", "airborne"), 0, 1, 0),
-                event.registerIntegerProperty(type, Identifier.of("studio", "baby_model"), 0, 1, 0)));
+                event.registerIntegerProperty(type, Identifier.of("studio", "baby_model"), 0, 1, 0),
+                event.registerIntegerProperty(type, Identifier.of("studio", "collar"), 0, 16, 0)));
         }));
         bus.subscribe(registrar, GeyserDefineEntitiesEvent.class, event -> ids.forEach(id -> {
             var def = CustomEntityDefinition.of(Identifier.of("studio", id));

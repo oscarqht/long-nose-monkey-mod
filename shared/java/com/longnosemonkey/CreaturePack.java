@@ -8,7 +8,9 @@ import java.nio.file.Path;
 import java.util.*;
 
 public record CreaturePack(int version, List<Spec> creatures) {
-    public record Part(String id, String parent, float[] at, int[] size, int color, String motion) { }
+    public record Part(String id, String parent, float[] at, int[] size, int color, String motion, boolean collar) {
+        public int textureRow() { return collar ? 6 : color; }
+    }
     public record Spec(String id, String name, List<Part> parts, int health, float speed, float width,
                        float height, float tempo, float swing, String tame, String breed, String drop,
                        String temperament, String habitat, List<Clip> animations, Float scale, CreatureEngine engine, List<Part> babyParts) {
@@ -17,6 +19,9 @@ public record CreaturePack(int version, List<Spec> creatures) {
             if (!baby || babyParts == null) return this;
             return new Spec(id, name, babyParts, health, speed, width, height, tempo, swing,
                 tame, breed, drop, temperament, habitat, animations, scale, engine, null);
+        }
+        public boolean hasCollar() {
+            return parts.stream().anyMatch(Part::collar) || babyParts != null && babyParts.stream().anyMatch(Part::collar);
         }
         public boolean spawnsInWater() {
             return engine.aquatic() && (engine.movement().type().equals("swim") || habitat.equals("river") || habitat.equals("ocean"));

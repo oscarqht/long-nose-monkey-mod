@@ -16,19 +16,25 @@ import net.minecraft.resources.Identifier;
 
 final class StudioRenderer extends AgeableMobRenderer<StudioMob, StudioRenderer.State, StudioRenderer.Model> {
     private final Identifier texture;
+    private final Identifier[] collars;
     static void init() {
         StudioMob.TYPES.forEach((type, spec) -> EntityRendererRegistry.register(type, ctx -> new StudioRenderer(ctx, spec)));
     }
-    static class State extends LivingEntityRenderState { boolean sitting; int motion; Playback playback; }
+    static class State extends LivingEntityRenderState { boolean sitting; int motion, collar; Playback playback; }
     private StudioRenderer(EntityRendererProvider.Context ctx, Spec s) {
         super(ctx, new Model(s, false), new Model(s, true), Math.min(4f, s.worldWidth()/2));
         texture = Identifier.fromNamespaceAndPath("studio", "textures/entity/" + s.id() + ".png");
+        collars = s.hasCollar() ? new Identifier[16] : null;
+        if (collars != null) for (int i = 0; i < collars.length; i++) {
+            collars[i] = Identifier.fromNamespaceAndPath("studio", "textures/entity/" + s.id() + ".collar_" + i + ".png");
+        }
     }
-    @Override public Identifier getTextureLocation(State state) { return texture; }
+    @Override public Identifier getTextureLocation(State state) { return state.collar < 0 ? texture : collars[state.collar]; }
     @Override public State createRenderState() { return new State(); }
     @Override public void extractRenderState(StudioMob mob, State state, float delta) {
         super.extractRenderState(mob, state, delta);
         state.sitting = mob.isInSittingPose();
+        state.collar = collars != null && mob.isTame() ? mob.collarColor().getId() : -1;
         state.motion = mob.spatialPose();
         state.walkAnimationSpeed = SpatialMotion.gaitSpeed(state.motion, state.walkAnimationSpeed);
         state.playback = mob.playback(delta, state.walkAnimationSpeed);
@@ -60,7 +66,7 @@ final class StudioRenderer extends AgeableMobRenderer<StudioMob, StudioRenderer.
             var center = p.at();
             var base = pivots.getOrDefault(p.parent(), new float[]{0,24,0});
             var d = p.size();
-            var cube = CubeListBuilder.create().texOffs(0, 64*p.color()).addBox(a[0]-center[0]-d[0]/2f, a[1]-center[1]-d[1]/2f, a[2]-center[2]-d[2]/2f,d[0],d[1],d[2], new CubeDeformation(offset));
+            var cube = CubeListBuilder.create().texOffs(0, 64*p.textureRow()).addBox(a[0]-center[0]-d[0]/2f, a[1]-center[1]-d[1]/2f, a[2]-center[2]-d[2]/2f,d[0],d[1],d[2], new CubeDeformation(offset));
             var pose = PartPose.offset(base[0]-a[0],base[1]-a[1],base[2]-a[2]);
             parents.put(p.id(), parents.getOrDefault(p.parent(), mesh.getRoot()).addOrReplaceChild(p.id(), cube, pose));
             pivots.put(p.id(), a);

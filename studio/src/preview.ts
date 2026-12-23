@@ -14,6 +14,7 @@ import {
   surfaceOffsets,
 } from "./model";
 import { rig } from "./rig";
+import { collarDyes, redDye, textureRow } from "./collar";
 
 export const BABY_PREVIEW_SCALE = 0.55;
 
@@ -85,7 +86,7 @@ export function previewActions(creatures: Creature[]) {
 // Mesh vertices and pivots stay in authored pixels in both preview modes.
 export function creatureModel(c: Creature) {
   const root = new T.Group();
-  const map = new T.DataTexture(pixels(c), 256, 512);
+  const map = new T.DataTexture(pixels(c, collarDyes[redDye][1]), 256, 512);
   map.colorSpace = T.SRGBColorSpace;
   map.needsUpdate = true;
   const { pivots, legs, drop } = rig(c.parts);
@@ -98,7 +99,7 @@ export function creatureModel(c: Creature) {
       uv.setXY(
         i,
         (uv.getX(i) * p.size[0]) / 256,
-        (p.color * 64 + uv.getY(i) * p.size[1]) / 512,
+        (textureRow(p) * 64 + uv.getY(i) * p.size[1]) / 512,
       );
     const pivot = pivots.get(p.id)!;
     g.translate(p.at[0] - pivot[0], p.at[1] - pivot[1], p.at[2] - pivot[2]);

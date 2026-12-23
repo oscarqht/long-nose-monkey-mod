@@ -13,7 +13,7 @@ import { lines } from "./plan-stream";
 import { POST as provider } from "../app/api/generate/route";
 import { finish, progress } from "./chat-store";
 
-const partRules = `Cuboid centers at absolute [x,y,z], +Y up +Z forward, feet y=0, 16px/block before uniform scale. 1-48 parts parent before child, one null root. Unique IDs ASCII lowercase snake_case <=31 starting with letter. at -48..48, size integer 1..24, motion fixed/head/leg/tail/wing, color index 0-5, six #rrggbb colors.`;
+const partRules = `Cuboid centers at absolute [x,y,z], +Y up +Z forward, feet y=0, 16px/block before uniform scale. 1-48 parts parent before child, one null root. Unique IDs ASCII lowercase snake_case <=31 starting with letter. at -48..48, size integer 1..24, motion fixed/head/leg/tail/wing, color index 0-5, six #rrggbb colors. Optional collar:true marks a separate cuboid as a dyeable collar: invisible until tamed, red by default. Preserve existing collar flags on unrelated edits.`;
 
 export async function run(
   thread: Thread,

@@ -55,6 +55,7 @@ import {
   surfaceOffsets,
 } from "./src/model";
 import { bundle, fabricJar } from "./src/export";
+import { collarDyes, collarRow, redDye } from "./src/collar";
 import { readPlan } from "./src/plan-stream";
 const creatures = [sample(), sample(1), sample(2)];
 creatures[0].animations = [
@@ -2609,4 +2610,111 @@ test("shared chats: first creature, isolation, duplicate claims, interruption, s
   assert.equal(final.packs[1].name, "Other editor");
   assert.match(final.packs[2].name, /recovered/);
   assert.equal(query(creatureId)?.job.result?.packId, final.packs[2].id);
+});
+
+test("tame-only collars preserve wild models and export all 16 dyes", () => {
+  const base = {
+    ...blankCreature(),
+    id: "collar_probe",
+    tame: "apple" as const,
+  };
+  const root = base.parts[0];
+  const band = { ...root, id: "band", parent: root.id, collar: true };
+  const c = creature.parse({
+    ...base,
+    parts: [root, band],
+    babyParts: [root, band],
+  });
+  const pixel = (png: Uint8Array) =>
+    Array.from(
+      decode(png).data.slice(
+        256 * 64 * collarRow * 4,
+        256 * 64 * collarRow * 4 + 4,
+      ),
+    );
+  const paper = unzipSync(bundle("Paper", [c, { ...base, id: "no_collar" }]));
+  const java = unzipSync(paper["studio-java.zip"]);
+  const geyser = unzipSync(paper["studio-geyser.zip"]);
+  const javaModel = json(
+    java[`assets/studio/items/${c.id}/${root.id}.json`],
+  ).model;
+  assert.equal(javaModel.property, "minecraft:custom_model_data");
+  assert.equal(
+    json(java[`assets/studio/models/item/${c.id}/${root.id}.json`]).elements
+      .length,
+    1,
+  );
+  for (const path of [root.id, `baby/${root.id}`]) {
+    const { elements } = json(
+      java[`assets/studio/models/item/${c.id}/_collar/${path}.json`],
+    );
+    assert.equal(elements[0].faces.north.tintindex, undefined);
+    assert.equal(elements[1].faces.north.tintindex, 0);
+  }
+  assert.equal(
+    json(java[`assets/studio/items/no_collar/${root.id}.json`]).model.type,
+    "minecraft:model",
+  );
+  const bedrock = unzipSync(bundle("Bedrock", [c]));
+  const rp = unzipSync(bedrock["Woodland-RP.mcpack"]);
+  const bp = unzipSync(bedrock["Woodland-BP.mcpack"]);
+  const entity = json(bp[`entities/${c.id}.json`])["minecraft:entity"];
+  assert.deepEqual(entity.description.properties["studio:collar"], {
+    type: "int",
+    range: [0, 16],
+    default: 0,
+    client_sync: true,
+  });
+  assert.equal(
+    entity.events["studio:tamed"].set_property["studio:collar"],
+    redDye + 1,
+  );
+  const interactions =
+    entity.component_groups["studio:tamed"]["minecraft:interact"].interactions;
+  const fabric = unzipSync(
+    fabricJar(readFileSync("public/Fabric-loader.jar"), [c]),
+  );
+  assert.equal(
+    json(fabric["studio/creatures.json"]).creatures[0].parts[1].collar,
+    true,
+  );
+  for (const [index, [name]] of collarDyes.entries()) {
+    const dye = interactions[index];
+    assert.equal(dye.use_item, true);
+    assert.deepEqual(dye.on_interact.filters.all_of[0], {
+      test: "is_owner",
+      subject: "other",
+      value: true,
+    });
+    assert.equal(
+      dye.on_interact.filters.all_of[1].value,
+      `minecraft:${name}_dye`,
+    );
+    assert.equal(dye.on_interact.filters.all_of[2].value, index + 1);
+    assert.equal(
+      entity.events[dye.on_interact.event].set_property["studio:collar"],
+      index + 1,
+    );
+    const path = `textures/entity/${c.id}.collar_${index}.png`;
+    assert.equal(pixel(rp[path])[3], 255);
+    assert.deepEqual(geyser[path], rp[path]);
+    assert.deepEqual(fabric[`assets/studio/${path}`], rp[path]);
+  }
+  const wild = `textures/entity/${c.id}.png`;
+  assert.equal(pixel(rp[wild])[3], 0);
+  assert.equal(pixel(fabric[`assets/studio/${wild}`])[3], 0);
+  assert.notDeepEqual(
+    pixel(rp[`textures/entity/${c.id}.collar_0.png`]),
+    pixel(rp[`textures/entity/${c.id}.collar_15.png`]),
+  );
+  const controller = json(geyser[`render_controllers/${c.id}.json`])
+    .render_controllers[`controller.render.studio.${c.id}`];
+  assert.equal(controller.arrays.textures["Array.collars"].length, 17);
+  assert.deepEqual(controller.textures, [
+    "Array.collars[query.property('studio:collar')]",
+  ]);
+  assert.equal(
+    Object.keys(geyser).some((path) => path.includes("no_collar.collar_")),
+    false,
+  );
 });
