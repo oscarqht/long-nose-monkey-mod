@@ -1,0 +1,239 @@
+Studio production build verification — isolated source copies
+
+PAPER: ./gradlew -p paper-plugin test --offline --console=plain (exit 0)
+JUnit XML: tests=59, failures=0, errors=0, skipped=0
+Starting a Gradle Daemon, 2 busy and 1 incompatible and 1 stopped Daemons could not be reused, use --status for details
+Calculating task graph as no cached configuration is available for tasks: test
+Invalid Java installation found at '/Library/Java/JavaVirtualMachines/microsoft-11.jdk/Contents/Home' (MacOS java_home) auto-detected. It will be re-checked in the next build. If the configuration cache is enabled, the re-check will happen only after the cache is invalidated. This might have performance impact if it keeps failing. Run the 'javaToolchains' task for more details.
+Invalid Java installation found at '/Library/Java/JavaVirtualMachines/temurin-8.jdk/Contents/Home' (MacOS java_home) auto-detected. It will be re-checked in the next build. If the configuration cache is enabled, the re-check will happen only after the cache is invalidated. This might have performance impact if it keeps failing. Run the 'javaToolchains' task for more details.
+> Task :processTestResources NO-SOURCE
+> Task :compileJava UP-TO-DATE
+> Task :generatePacks UP-TO-DATE
+> Task :processResources UP-TO-DATE
+> Task :classes UP-TO-DATE
+> Task :compileTestJava
+> Task :testClasses
+
+> Task :test
+
+MonkeyRulesTest > walkAnimationMatchesVanilla() PASSED
+
+MonkeyRulesTest > skittishness() PASSED
+
+MonkeyRulesTest > foods() PASSED
+
+MonkeyRulesTest > babiesAndOwnership() PASSED
+
+MonkeyRulesTest > dyesAndCollarState() PASSED
+
+SpatialMotionTest > climberRequiresWallAndHeadroomAndCrossesLip() PASSED
+
+SpatialMotionTest > spatialLoopsAndFallbacksSurviveOneShotsAndPoseSync() PASSED
+
+SpatialMotionTest > combatHoverTakesOffApproachesAndHandsBackToWalking() PASSED
+
+SpatialMotionTest > fittedBodySweepsBothAxesWithoutBlockingOrdinaryStepsOrEscape() PASSED
+
+SpatialMotionTest > cruiseUsesTerrainAndWaterNotPreviousDestination() PASSED
+
+SpatialMotionTest > swimmerStaysInWaterAmphibianCanLeave() PASSED
+
+SpatialMotionTest > profilesAndCollisionAreStrictAndLegacySafe(Path) PASSED
+
+StudioCombatTest > targetLossSittingRetreatAndRangeCancelWindup() PASSED
+
+StudioCombatTest > launchOriginTracksParentPoseScaleAndYaw() PASSED
+
+StudioCombatTest > flightRequiresContactAndRechecksFriendlyFireAndWorld() PASSED
+
+StudioCombatTest > strictFieldsReferencesAndPassiveGuard(Path) PASSED
+
+StudioCombatTest > priorityInterruptsHeldRulesAndCooldownSurvivesInterruption() PASSED
+
+StudioCombatTest > legacyMeleeRestoresDamageOnHealing() PASSED
+
+StudioCombatTest > selectionWindupRecoveryPhaseAndPerMoveCooldown() PASSED
+
+StudioCombatTest > recoveryFiresOnceEvenWhenNextAttackStartsAtBoundary(Path) PASSED
+
+StudioCombatTest > ballisticArcAndHomingRedirection(Path) PASSED
+
+StudioCombatTest > personalityChangesActualDecisions() PASSED
+
+StudioEngineTest > exclusiveHopsPrepareLandBrakeAndRecover() PASSED
+
+StudioEngineTest > invalidActionsNeverReachTheRuntime(Path) PASSED
+
+StudioEngineTest > edgesAndNamedSequencesAreBoundedAndPerEntity() PASSED
+
+StudioEngineTest > physicalHopsRespectNavigationGroundAndCooldown() PASSED
+
+StudioEngineTest > requestedHopsWaitForPreparationPauseAndRecovery(Path) PASSED
+
+StudioEngineTest > rejectsMalformedProfilesBeforeRegistration(Path) PASSED
+
+StudioEngineTest > snapshotPreservesClipOrderRestartAndElapsedTime() PASSED
+
+StudioEngineTest > overlayRetainsGaitAndRootTransformsMoveTheWholeRig() PASSED
+
+StudioEngineTest > phasesRecoverOnHealingAndDoNotChangeBehavior() PASSED
+
+StudioEngineTest > reactsOnceWithPriorityAndReturnsToLocomotion() PASSED
+
+StudioPackTest > jointsStayTogetherAcrossStatesAndCustomCycles() PASSED
+
+StudioPackTest > missingPackIsOptional() PASSED
+
+StudioPackTest > customPoseRotatesAboutCenterAndCarriesChildren() PASSED
+
+StudioPackTest > validatesBeforeRegistration() PASSED
+
+StudioPackTest > selectsAndValidatesBabyGeometryWithoutChangingGameplaySpec() PASSED
+
+StudioPacksTest > brokenUploadsAreAtomicAndDoNotBlockLaterFiles() PASSED
+
+StudioPacksTest > legacyPairAndNewUploadCoexist() PASSED
+
+StudioPacksTest > mergesResourcesAndForgetsRemovedUploads() PASSED
+
+WildlifeTest > losingTheCanopyEndsRestWithoutDroppingTheRider() PASSED
+
+WildlifeTest > remembersBothParentsAndCannotAdoptOrTakeAnOccupiedSeat() PASSED
+
+WildlifeTest > strictBehaviorSettingsAndLegacyCompatibility(Path) PASSED
+
+WildlifeTest > lostTrunkOrOwnerInterruptInitiatesDescent() PASSED
+
+WildlifeTest > waitsForSafeGroundThroughGrowthAndProtectsUnexpectedEjection() PASSED
+
+WildlifeTest > alignsFromNativePathToleranceThenRestsDescendsAndCoolsDown() PASSED
+
+WildlifeTest > seeksOnlyLeafyTrunksWithAFullPassengerCorridor() PASSED
+
+WildlifeTest > idleRequiresQuietAndDangerRequiresAThreat() PASSED
+
+MonkeyModelTest > sittingLowersTheBodyAndWalkingSwingsLegs() PASSED
+
+MonkeyModelTest > displayMatrixCompensatesItemDisplayRotation() PASSED
+
+MonkeyModelTest > noseFacesTheBodyYaw() PASSED
+
+MonkeyModelTest > bedrockPivotsAreAbsolute() PASSED
+
+MonkeyModelTest > feetTouchTheGroundAndHeadIsOnTop() PASSED
+
+PackGeneratorTest > bedrockGeometryUsesVanillaAxisConventions() PASSED
+
+PackGeneratorTest > mirroredLimbsUseMirroredUvs() PASSED
+
+PackGeneratorTest > javaPackHasEveryPartModelWithValidUvs() PASSED
+
+PackGeneratorTest > bedrockPackDefinesTheCustomEntity() PASSED
+
+PackGeneratorTest > zipsAreDeterministic() PASSED
+
+PackGeneratorTest > packServiceServesThePackWithItsSha1() PASSED
+
+BUILD SUCCESSFUL in 8s
+5 actionable tasks: 2 executed, 3 up-to-date
+Configuration cache entry stored.
+
+STUDIO: npm ci --include=dev, npm test, npm run check using unchanged lockfile
+
+added 278 packages in 7s
+npm warn install-scripts 2 packages have install scripts not yet covered by allowScripts:
+npm warn install-scripts   esbuild@0.28.2 (postinstall: node install.js)
+npm warn install-scripts   fsevents@2.3.3 (install: (install scripts present))
+npm warn install-scripts
+npm warn install-scripts Run `npm install-scripts ls` to review, or `npm install-scripts approve <pkg>` to allow.
+Exit (ci --include=dev --no-audit --no-fund): 0
+
+> test
+> tsx --test test.ts
+
+(node:41469) [THREE_CJS_DEPRECATED] DeprecationWarning: `require("three")` is deprecated and will be removed.
+Replace `const THREE = require("three")` with `import * as THREE from "three"`.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+✔ cookie taming survives AI replies and all exports independently of luring and breeding (118.517792ms)
+✔ reject duplicate IDs, broken hierarchy, executable fields and invalid bounds (3.141459ms)
+✔ correct an out-of-bounds tall creature without relaxing validation (2.515208ms)
+✔ failed correction preserves the last creature and never retries transport errors (0.720917ms)
+✔ split UTF8 and incomplete stream (0.902875ms)
+✔ custom baby geometry keeps identity, legacy fallback and age-selected exports (123.138292ms)
+✔ Bedrock multi-creature roundtrip (111.4815ms)
+✔ Fabric multi-creature roundtrip (72.291167ms)
+✔ Paper multi-creature roundtrip (89.903458ms)
+✔ pose patches preserve non-animation data and reject invalid tracks (78.22825ms)
+✔ state driven Bedrock and Geyser clips and Paper rigid child groups (107.339084ms)
+✔ Bedrock manifests use distinct v4 IDs without crypto.randomUUID (16.44875ms)
+✔ Fabric JAR contains the mod entrypoints, embedded pack and named spawn eggs (80.143458ms)
+✔ separate ear and paw surfaces without moving pivots or touching neighbors (0.623083ms)
+✔ pack preview grounds custom and default babies beside their adults at scale (35.026667ms)
+✔ pack actions intersect Single presets, movement and authored triggers (0.648917ms)
+✔ pack reactions start together, keep individual tempo and wait for the last clip (20.905542ms)
+✔ a full pack keeps a steady frame while every creature walks (202.248709ms)
+✔ physical flight keeps block altitude independent of pack scale (18.139416ms)
+✔ pack camera refits a single model and a full lineup after zoom and resize (212.466666ms)
+✔ resize patches preserve the rig and propagate to every export (150.259667ms)
+✔ shared packs: empty lifecycle, validation, atomic conflict rollback and isolated export (59.177666ms)
+✔ seal generation: interrupted save, stale revision and reload after lost acknowledgement (8.202333ms)
+✔ chat keeps the original baby when making only adult monkey eyes rectangular (53.200292ms)
+✔ confirmed model patches isolate both directions and reject out-of-scope fields (3.962167ms)
+✔ generation commits after disconnect and preserves concurrent changes (33.588083ms)
+✔ flush leg contact survives full multi-axis loops without changing rest data (2.340916ms)
+✔ Paper presets split limbs even without custom clips and keep paws rigid (22.863833ms)
+✔ converting an old visual hop preserves limb tracks and unrelated settings (6.323875ms)
+✔ engine patches preserve the rig and reject invalid profiles and double hops (2.407834ms)
+✔ only explicit event hops lift a one-shot, even without a movement profile (1.172083ms)
+✔ event hops include named delays, pauses and preparation without repeating locomotion (0.235167ms)
+✔ timed root motion, holds and physical hop height stay independent of tempo (0.417667ms)
+✔ Java preserves the profile; Bedrock and Geyser select only supported channels (82.170041ms)
+✔ Behavior renders the movement profile, reaction choices and named dependencies (4.678333ms)
+✔ hop-only movement, named rules and delayed steps survive AI patches (3.113083ms)
+✔ Geyser keeps one-based clip IDs, interruption states and the server clock (44.350458ms)
+✔ spatial modes round-trip through AI edits and never enter hop calculations (7.768375ms)
+✔ spatial exports keep one active navigator, independent flight/phase groups and synchronized loops (291.15675ms)
+✔ native combat resolves phase priorities, projectile assets, expiry and unsupported-only bands (75.446958ms)
+✔ passive Bedrock creatures acquire no targets and emit no combat goals or shots (16.882583ms)
+✔ movesets survive AI replies and Java export; invalid references fail closed (90.083875ms)
+✔ arena resolves interruptions, attack priority and projectile contact, not animation hits (1.308166ms)
+✔ zero recovery follows contact, even on a previous move’s recovery tick (0.465333ms)
+✔ arena releases invalid holds and matches Java recovery boundaries (0.498958ms)
+✔ plans and generation share physical capabilities, not output instructions (0.508416ms)
+✔ tree and family behavior round-trips through generation, editor and Java exports (118.529541ms)
+✔ new creatures have no sample mechanics or animated parts (16.148583ms)
+✔ grilling allows a direct proposal but requires separate confirmation (0.933792ms)
+✔ interview repairs invalid plans once without relaxing validation (0.384709ms)
+✔ shared chats: first creature, isolation, duplicate claims, interruption, stale plan and edit race (21.680875ms)
+ℹ tests 51
+ℹ suites 0
+ℹ pass 51
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 3034.668667
+Exit (test): 0
+
+> check
+> tsc --noEmit
+
+Exit (run check): 0
+
+PRODUCTION: npm run build (exit 0, full log in before/after evidence).
+LOCAL PRODUCTION SERVER: HTTP and byte checks; the separately rebuilt locked-checkout Gradle JAR also matched the served bytes with cmp (exit 0).
+Studio root: HTTP 200; compiled client chunk(s) contain /paper-loader/LongNoseMonkey-1.1.0-7f83f16af3fafbaa.jar: page-c921b2214d9a0a04.js
+GET /paper-loader/LongNoseMonkey-1.1.0-7f83f16af3fafbaa.jar: HTTP 200; 402617 bytes; Content-Type: application/java-archive
+cmp exit 0: served JAR, public copy, and fresh Gradle JAR are byte-identical
+SHA-256: 7f83f16af3fafbaa5c00ade5fb7d286f69db5268539b93d87f76d94d90e39d16
+
+RETRY MATRIX: real Next config invoked against a stub Gradle wrapper; no real remote download claimed.
+PASS warm production cache: offline; exit=0; published=True
+PASS cold cache with successful online retry: offline, online; exit=0; published=True
+PASS both builds fail with a stale JAR on disk: offline, online; exit=1; published=False
+PASS strict offline fails without a retry: offline; exit=1; published=False
+PASS development defaults to online: online; exit=0; published=True
+PASS development honors explicit offline: offline; exit=0; published=True
+PASS next start does not run Gradle: no Gradle invocation; exit=0; published=False
+
+Environment notes: the first npm ci omitted dev dependencies because NODE_ENV=production; the initial Studio test attempt could not find tsx. Explicit --include=dev fixed this and the locked re-run passed. Gradle warned about two older local Java installs but used the cached Java 25 toolchain. No live service, preview recipes, host routing, or production settings were changed.
