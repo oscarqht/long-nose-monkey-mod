@@ -7,7 +7,8 @@ authors: [long-nose-monkey-mod]
 softdepend: [Geyser-Spigot, floodgate]
 commands:
   creature:
-    description: Spawn a Creature Studio species by id.
+    description: Spawn a Creature Studio species or give its eggs.
+    usage: /creature <id> or /creature give <player> <id or name> [count]
     permission: longnosemonkey.spawn
   monkey:
     description: Long-Nose Monkey commands (spawn, egg, pack, count).

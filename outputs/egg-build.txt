@@ -1,0 +1,147 @@
+Calculating task graph as configuration cache cannot be reused because cached artifact information for org.geysermc.event:events:1.1-SNAPSHOT has expired.
+Invalid Java installation found at '/Library/Java/JavaVirtualMachines/temurin-8.jdk/Contents/Home' (MacOS java_home) auto-detected. It will be re-checked in the next build. If the configuration cache is enabled, the re-check will happen only after the cache is invalidated. This might have performance impact if it keeps failing. Run the 'javaToolchains' task for more details.
+Invalid Java installation found at '/Library/Java/JavaVirtualMachines/microsoft-11.jdk/Contents/Home' (MacOS java_home) auto-detected. It will be re-checked in the next build. If the configuration cache is enabled, the re-check will happen only after the cache is invalidated. This might have performance impact if it keeps failing. Run the 'javaToolchains' task for more details.
+> Task :processTestResources NO-SOURCE
+
+> Task :compileJava
+Note: Some input files use or override a deprecated API.
+Note: Recompile with -Xlint:deprecation for details.
+
+> Task :generatePacks
+Generated longnosemonkey-java.zip (sha1 8ede58885b5123d0044e8c6a1ec7ab1ea94c54b5) and longnosemonkey-bedrock.mcpack in /Users/tangqh/Downloads/projects/long-nose-monkey-mod/.worktrees/bro-creature-spawn-egg-give/paper-plugin/build/generated/packs
+
+> Task :processResources
+> Task :classes
+> Task :jar
+> Task :assemble
+> Task :compileTestJava
+> Task :testClasses
+
+> Task :test
+
+MonkeyRulesTest > walkAnimationMatchesVanilla() PASSED
+
+MonkeyRulesTest > skittishness() PASSED
+
+MonkeyRulesTest > foods() PASSED
+
+MonkeyRulesTest > babiesAndOwnership() PASSED
+
+MonkeyRulesTest > dyesAndCollarState() PASSED
+
+SpatialMotionTest > climberRequiresWallAndHeadroomAndCrossesLip() PASSED
+
+SpatialMotionTest > spatialLoopsAndFallbacksSurviveOneShotsAndPoseSync() PASSED
+
+SpatialMotionTest > combatHoverTakesOffApproachesAndHandsBackToWalking() PASSED
+
+SpatialMotionTest > fittedBodySweepsBothAxesWithoutBlockingOrdinaryStepsOrEscape() PASSED
+
+SpatialMotionTest > cruiseUsesTerrainAndWaterNotPreviousDestination() PASSED
+
+SpatialMotionTest > swimmerStaysInWaterAmphibianCanLeave() PASSED
+
+SpatialMotionTest > profilesAndCollisionAreStrictAndLegacySafe(Path) PASSED
+
+StudioCombatTest > targetLossSittingRetreatAndRangeCancelWindup() PASSED
+
+StudioCombatTest > launchOriginTracksParentPoseScaleAndYaw() PASSED
+
+StudioCombatTest > flightRequiresContactAndRechecksFriendlyFireAndWorld() PASSED
+
+StudioCombatTest > strictFieldsReferencesAndPassiveGuard(Path) PASSED
+
+StudioCombatTest > priorityInterruptsHeldRulesAndCooldownSurvivesInterruption() PASSED
+
+StudioCombatTest > legacyMeleeRestoresDamageOnHealing() PASSED
+
+StudioCombatTest > selectionWindupRecoveryPhaseAndPerMoveCooldown() PASSED
+
+StudioCombatTest > recoveryFiresOnceEvenWhenNextAttackStartsAtBoundary(Path) PASSED
+
+StudioCombatTest > ballisticArcAndHomingRedirection(Path) PASSED
+
+StudioCombatTest > personalityChangesActualDecisions() PASSED
+
+StudioEngineTest > exclusiveHopsPrepareLandBrakeAndRecover() PASSED
+
+StudioEngineTest > invalidActionsNeverReachTheRuntime(Path) PASSED
+
+StudioEngineTest > edgesAndNamedSequencesAreBoundedAndPerEntity() PASSED
+
+StudioEngineTest > physicalHopsRespectNavigationGroundAndCooldown() PASSED
+
+StudioEngineTest > requestedHopsWaitForPreparationPauseAndRecovery(Path) PASSED
+
+StudioEngineTest > rejectsMalformedProfilesBeforeRegistration(Path) PASSED
+
+StudioEngineTest > snapshotPreservesClipOrderRestartAndElapsedTime() PASSED
+
+StudioEngineTest > overlayRetainsGaitAndRootTransformsMoveTheWholeRig() PASSED
+
+StudioEngineTest > phasesRecoverOnHealingAndDoNotChangeBehavior() PASSED
+
+StudioEngineTest > reactsOnceWithPriorityAndReturnsToLocomotion() PASSED
+
+StudioPackTest > jointsStayTogetherAcrossStatesAndCustomCycles() PASSED
+
+StudioPackTest > missingPackIsOptional() PASSED
+
+StudioPackTest > customPoseRotatesAboutCenterAndCarriesChildren() PASSED
+
+StudioPackTest > validatesBeforeRegistration() PASSED
+
+StudioPackTest > selectsAndValidatesBabyGeometryWithoutChangingGameplaySpec() PASSED
+
+StudioPacksTest > brokenUploadsAreAtomicAndDoNotBlockLaterFiles() PASSED
+
+StudioPacksTest > legacyPairAndNewUploadCoexist() PASSED
+
+StudioPacksTest > mergesResourcesAndForgetsRemovedUploads() PASSED
+
+WildlifeTest > losingTheCanopyEndsRestWithoutDroppingTheRider() PASSED
+
+WildlifeTest > remembersBothParentsAndCannotAdoptOrTakeAnOccupiedSeat() PASSED
+
+WildlifeTest > strictBehaviorSettingsAndLegacyCompatibility(Path) PASSED
+
+WildlifeTest > lostTrunkOrOwnerInterruptInitiatesDescent() PASSED
+
+WildlifeTest > waitsForSafeGroundThroughGrowthAndProtectsUnexpectedEjection() PASSED
+
+WildlifeTest > alignsFromNativePathToleranceThenRestsDescendsAndCoolsDown() PASSED
+
+WildlifeTest > seeksOnlyLeafyTrunksWithAFullPassengerCorridor() PASSED
+
+WildlifeTest > idleRequiresQuietAndDangerRequiresAThreat() PASSED
+
+MonkeyModelTest > sittingLowersTheBodyAndWalkingSwingsLegs() PASSED
+
+MonkeyModelTest > displayMatrixCompensatesItemDisplayRotation() PASSED
+
+MonkeyModelTest > noseFacesTheBodyYaw() PASSED
+
+MonkeyModelTest > bedrockPivotsAreAbsolute() PASSED
+
+MonkeyModelTest > feetTouchTheGroundAndHeadIsOnTop() PASSED
+
+PackGeneratorTest > bedrockGeometryUsesVanillaAxisConventions() PASSED
+
+PackGeneratorTest > mirroredLimbsUseMirroredUvs() PASSED
+
+PackGeneratorTest > javaPackHasEveryPartModelWithValidUvs() PASSED
+
+PackGeneratorTest > bedrockPackDefinesTheCustomEntity() PASSED
+
+PackGeneratorTest > zipsAreDeterministic() PASSED
+
+PackGeneratorTest > packServiceServesThePackWithItsSha1() PASSED
+
+> Task :check
+> Task :build
+
+[Incubating] Problems report is available at: file:///Users/tangqh/Downloads/projects/long-nose-monkey-mod/.worktrees/bro-creature-spawn-egg-give/paper-plugin/build/reports/problems/problems-report.html
+
+BUILD SUCCESSFUL in 2s
+6 actionable tasks: 6 executed
+Configuration cache entry stored.
