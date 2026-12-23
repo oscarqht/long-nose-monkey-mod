@@ -56,7 +56,8 @@ simulation-distance=4
         import { sample } from './src/model';
         const climber = { ...sample(1), id: 'climber', breed: 'sweet_berries', temperament: 'Passive',
           engine: { behavior: { treeSeeking: 'danger', carryOffspring: true, wander: false } } };
-        const creatures = [...data.creatures, ...frostbun.creatures, climber];
+        const hopper = { ...data.creatures[0], tame: 'cookie' };
+        const creatures = [hopper, ...frostbun.creatures, climber];
         for (const [key, bytes] of Object.entries(unzipSync(bundle('Paper', creatures))))
           writeFileSync(process.argv[1] + '/' + key, bytes);
     ''', data], cwd=ROOT / 'studio', check=True)

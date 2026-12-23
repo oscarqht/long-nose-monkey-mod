@@ -226,7 +226,8 @@ final class StudioService implements Listener {
     @EventHandler public void interact(PlayerInteractEntityEvent e) {
         Entity clicked = e.getRightClicked();
         Wolf w = clicked instanceof Wolf wolf ? wolf : targets.get(clicked.getUniqueId());
-        if (w==null || spec(w)==null || e instanceof PlayerInteractAtEntityEvent) return;
+        // Paper 26.3 right-clicks carry a hit position; handle that event as well.
+        if (w==null || spec(w)==null) return;
         e.setCancelled(true);
         if (e.getHand()!=EquipmentSlot.HAND) return;
         var player = e.getPlayer();
