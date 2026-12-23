@@ -1,0 +1,178 @@
+Studio production build before/after — base 9c3ca8d, isolated source copies, existing local Gradle cache
+
+BEFORE: unmodified npm run build, GRADLE_OFFLINE unset, Gradle HTTP connection/socket timeout set to 5000 ms to bound the reproduction. Exit 1. The OpenCollab error below was observed on this host; the live service was not accessed.
+
+> build
+> next build --webpack
+
+▲ Next.js 16.5.2 (webpack)
+Calculating task graph as no cached configuration is available for tasks: jar
+Invalid Java installation found at '/Library/Java/JavaVirtualMachines/temurin-8.jdk/Contents/Home' (MacOS java_home) auto-detected. It will be re-checked in the next build. If the configuration cache is enabled, the re-check will happen only after the cache is invalidated. This might have performance impact if it keeps failing. Run the 'javaToolchains' task for more details.
+Invalid Java installation found at '/Library/Java/JavaVirtualMachines/microsoft-11.jdk/Contents/Home' (MacOS java_home) auto-detected. It will be re-checked in the next build. If the configuration cache is enabled, the re-check will happen only after the cache is invalidated. This might have performance impact if it keeps failing. Run the 'javaToolchains' task for more details.
+
+1 problem was found storing the configuration cache.
+- Task `:compileJava` of type `org.gradle.api.tasks.compile.JavaCompile`: error writing value of type 'org.gradle.api.internal.artifacts.configurations.DefaultResolvableConfiguration'
+
+See the complete report at file://<isolated>/baseline/paper-plugin/build/reports/configuration-cache/sjby5b6fwjjcvf28q25qrrnn/35e3xzka74apj7hjjv6zfqw7n/configuration-cache-report.html
+
+[Incubating] Problems report is available at: file://<isolated>/baseline/paper-plugin/build/reports/problems/problems-report.html
+
+FAILURE: Build failed with an exception.
+
+* What went wrong:
+Configuration cache state could not be cached: field `classpath` of task `:compileJava` of type `org.gradle.api.tasks.compile.JavaCompile`: error writing value of type 'org.gradle.api.internal.artifacts.configurations.DefaultResolvableConfiguration'
+> Could not resolve all files for configuration ':compileClasspath'.
+   > Could not resolve org.geysermc.event:events:1.1-SNAPSHOT.
+     Required by:
+         root project 'long-nose-monkey-paper' > org.geysermc.geyser:api:2.12.2-SNAPSHOT:20261210.095439-8 > org.geysermc.api:base-api:1.0.3
+      > Could not resolve org.geysermc.event:events:1.1-SNAPSHOT.
+         > Unable to load Maven meta-data from https://repo.opencollab.dev/main/org/geysermc/event/events/1.1-SNAPSHOT/maven-metadata.xml.
+            > Could not HEAD 'https://repo.opencollab.dev/main/org/geysermc/event/events/1.1-SNAPSHOT/maven-metadata.xml'.
+               > Got socket exception during request. It might be caused by SSL misconfiguration
+                  > No route to host
+
+* Try:
+> Run with --stacktrace option to get the stack trace.
+> Run with --info or --debug option to get more log output.
+> Run with --scan to get full insights from a Build Scan (powered by Develocity).
+> Get more help at https://help.gradle.org.
+
+BUILD FAILED in 33s
+Configuration cache entry discarded due to serialization error.
+⨯ Failed to load next.config.mjs, see more info here https://nextjs.org/docs/messages/next-config-error
+
+> Build error occurred
+Error: Command failed: ../gradlew -p ../paper-plugin jar
+    at genericNodeError (node:internal/errors:999:15)
+    at wrappedFn (node:internal/errors:544:14)
+    at checkExecSyncError (node:child_process:1024:11)
+    at execFileSync (node:child_process:1060:15)
+    at config (file://<isolated>/baseline/studio/next.config.mjs:11:3)
+    at normalizeConfig (<isolated>/after/studio/node_modules/next/dist/server/config-shared.js:326:18)
+    at loadConfigImpl (<isolated>/after/studio/node_modules/next/dist/server/config.js:1429:82)
+    at async loadConfig (<isolated>/after/studio/node_modules/next/dist/server/config.js:1273:28)
+    at async Span.traceAsyncFn (<isolated>/after/studio/node_modules/next/dist/trace/trace.js:168:20)
+    at async <isolated>/after/studio/node_modules/next/dist/build/index.js:505:28 {
+  status: 1,
+  signal: null,
+  output: [ null, null, null ],
+  pid: 39070,
+  stdout: null,
+  stderr: null
+}
+
+CACHE PROBE: ../gradlew -p ../paper-plugin jar --offline --console=plain from baseline Studio directory; fresh Paper output. No missing cache entries.
+Calculating task graph as no cached configuration is available for tasks: jar
+Invalid Java installation found at '/Library/Java/JavaVirtualMachines/microsoft-11.jdk/Contents/Home' (MacOS java_home) auto-detected. It will be re-checked in the next build. If the configuration cache is enabled, the re-check will happen only after the cache is invalidated. This might have performance impact if it keeps failing. Run the 'javaToolchains' task for more details.
+Invalid Java installation found at '/Library/Java/JavaVirtualMachines/temurin-8.jdk/Contents/Home' (MacOS java_home) auto-detected. It will be re-checked in the next build. If the configuration cache is enabled, the re-check will happen only after the cache is invalidated. This might have performance impact if it keeps failing. Run the 'javaToolchains' task for more details.
+
+> Task :compileJava
+Note: Some input files use or override a deprecated API.
+Note: Recompile with -Xlint:deprecation for details.
+
+> Task :generatePacks
+Generated longnosemonkey-java.zip (sha1 8ede58885b5123d0044e8c6a1ec7ab1ea94c54b5) and longnosemonkey-bedrock.mcpack in <isolated>/before/paper-plugin/build/generated/packs
+
+> Task :processResources
+> Task :classes
+> Task :jar
+
+[Incubating] Problems report is available at: file://<isolated>/before/paper-plugin/build/reports/problems/problems-report.html
+
+BUILD SUCCESSFUL in 4s
+4 actionable tasks: 4 executed
+Configuration cache entry stored.
+
+AFTER: patched npm run build, GRADLE_OFFLINE unset, locked npm dependencies installed with npm ci --include=dev. Fresh Paper output, no online retry.
+
+> build
+> next build --webpack
+
+▲ Next.js 16.5.2 (webpack)
+Building the Paper plugin with cached Gradle dependencies first.
+Calculating task graph as no cached configuration is available for tasks: jar
+Invalid Java installation found at '/Library/Java/JavaVirtualMachines/temurin-8.jdk/Contents/Home' (MacOS java_home) auto-detected. It will be re-checked in the next build. If the configuration cache is enabled, the re-check will happen only after the cache is invalidated. This might have performance impact if it keeps failing. Run the 'javaToolchains' task for more details.
+Invalid Java installation found at '/Library/Java/JavaVirtualMachines/microsoft-11.jdk/Contents/Home' (MacOS java_home) auto-detected. It will be re-checked in the next build. If the configuration cache is enabled, the re-check will happen only after the cache is invalidated. This might have performance impact if it keeps failing. Run the 'javaToolchains' task for more details.
+
+> Task :compileJava
+Note: Some input files use or override a deprecated API.
+Note: Recompile with -Xlint:deprecation for details.
+
+> Task :generatePacks
+Generated longnosemonkey-java.zip (sha1 8ede58885b5123d0044e8c6a1ec7ab1ea94c54b5) and longnosemonkey-bedrock.mcpack in <isolated>/locked/paper-plugin/build/generated/packs
+
+> Task :processResources
+> Task :classes
+> Task :jar
+
+[Incubating] Problems report is available at: file://<isolated>/locked/paper-plugin/build/reports/problems/problems-report.html
+
+BUILD SUCCESSFUL in 3s
+4 actionable tasks: 4 executed
+Configuration cache entry stored.
+✓ Running next.config.mjs took 3.7s
+
+  Creating an optimized production build ...
+Building the Paper plugin with cached Gradle dependencies first.
+Calculating task graph as configuration cache cannot be reused because cached artifact information for org.geysermc.event:events:1.1-SNAPSHOT has expired.
+Invalid Java installation found at '/Library/Java/JavaVirtualMachines/microsoft-11.jdk/Contents/Home' (MacOS java_home) auto-detected. It will be re-checked in the next build. If the configuration cache is enabled, the re-check will happen only after the cache is invalidated. This might have performance impact if it keeps failing. Run the 'javaToolchains' task for more details.
+Invalid Java installation found at '/Library/Java/JavaVirtualMachines/temurin-8.jdk/Contents/Home' (MacOS java_home) auto-detected. It will be re-checked in the next build. If the configuration cache is enabled, the re-check will happen only after the cache is invalidated. This might have performance impact if it keeps failing. Run the 'javaToolchains' task for more details.
+> Task :compileJava UP-TO-DATE
+> Task :generatePacks UP-TO-DATE
+> Task :processResources UP-TO-DATE
+> Task :classes UP-TO-DATE
+> Task :jar UP-TO-DATE
+
+BUILD SUCCESSFUL in 637ms
+4 actionable tasks: 4 up-to-date
+Configuration cache entry stored.
+Building the Paper plugin with cached Gradle dependencies first.
+Calculating task graph as configuration cache cannot be reused because cached artifact information for org.geysermc.event:events:1.1-SNAPSHOT has expired.
+Invalid Java installation found at '/Library/Java/JavaVirtualMachines/microsoft-11.jdk/Contents/Home' (MacOS java_home) auto-detected. It will be re-checked in the next build. If the configuration cache is enabled, the re-check will happen only after the cache is invalidated. This might have performance impact if it keeps failing. Run the 'javaToolchains' task for more details.
+Invalid Java installation found at '/Library/Java/JavaVirtualMachines/temurin-8.jdk/Contents/Home' (MacOS java_home) auto-detected. It will be re-checked in the next build. If the configuration cache is enabled, the re-check will happen only after the cache is invalidated. This might have performance impact if it keeps failing. Run the 'javaToolchains' task for more details.
+> Task :compileJava UP-TO-DATE
+> Task :generatePacks UP-TO-DATE
+> Task :processResources UP-TO-DATE
+> Task :classes UP-TO-DATE
+> Task :jar UP-TO-DATE
+
+BUILD SUCCESSFUL in 793ms
+4 actionable tasks: 4 up-to-date
+Configuration cache entry stored.
+Building the Paper plugin with cached Gradle dependencies first.
+Calculating task graph as configuration cache cannot be reused because cached artifact information for org.geysermc.event:events:1.1-SNAPSHOT has expired.
+Invalid Java installation found at '/Library/Java/JavaVirtualMachines/microsoft-11.jdk/Contents/Home' (MacOS java_home) auto-detected. It will be re-checked in the next build. If the configuration cache is enabled, the re-check will happen only after the cache is invalidated. This might have performance impact if it keeps failing. Run the 'javaToolchains' task for more details.
+Invalid Java installation found at '/Library/Java/JavaVirtualMachines/temurin-8.jdk/Contents/Home' (MacOS java_home) auto-detected. It will be re-checked in the next build. If the configuration cache is enabled, the re-check will happen only after the cache is invalidated. This might have performance impact if it keeps failing. Run the 'javaToolchains' task for more details.
+> Task :compileJava UP-TO-DATE
+> Task :generatePacks UP-TO-DATE
+> Task :processResources UP-TO-DATE
+> Task :classes UP-TO-DATE
+> Task :jar UP-TO-DATE
+
+BUILD SUCCESSFUL in 589ms
+4 actionable tasks: 4 up-to-date
+Configuration cache entry stored.
+✓ Compiled successfully in 11.3s
+  Running TypeScript ...
+  Finished TypeScript in 563ms ...
+  Collecting page data using 7 workers ...
+  Generating static pages using 7 workers (0/6) ...
+  Generating static pages using 7 workers (1/6) 
+  Generating static pages using 7 workers (2/6) 
+  Generating static pages using 7 workers (4/6) 
+✓ Generating static pages using 7 workers (6/6) in 733ms
+  Finalizing page optimization ...
+  Collecting build traces ...
+
+Route (app)
+┌ ○ /
+├ ○ /_not-found
+├ ƒ /api/chats
+├ ƒ /api/generate
+└ ƒ /api/packs
+
+
+○  (Static)   prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+
+Exit (run build): 0
