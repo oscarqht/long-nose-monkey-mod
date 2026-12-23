@@ -6,10 +6,12 @@ import org.bukkit.attribute.Attribute;
 import org.bukkit.entity.*;
 import org.bukkit.event.*;
 import org.bukkit.event.player.PlayerJoinEvent;
+import org.bukkit.event.player.PlayerInteractAtEntityEvent;
 import org.bukkit.event.player.PlayerInteractEntityEvent;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.plugin.java.JavaPlugin;
+import org.bukkit.util.Vector;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
 
@@ -230,16 +232,23 @@ public final class StudioProbe extends JavaPlugin implements Listener {
             wolf.getPathfinder().stopPathfinding();
         }
         if (tick == 130 && viewer != null) {
-            viewer.getInventory().setItemInMainHand(new ItemStack(Material.CARROT));
-            Bukkit.getPluginManager().callEvent(new PlayerInteractEntityEvent(viewer, hit));
-            check(viewer.equals(wolf.getOwner()), "tame via hitbox");
+            var mode = viewer.getGameMode();
+            viewer.setGameMode(GameMode.SURVIVAL);
+            viewer.getInventory().setItemInMainHand(new ItemStack(Material.COCOA_BEANS));
+            Bukkit.getPluginManager().callEvent(new PlayerInteractAtEntityEvent(viewer, hit, new Vector(0, .5, 0)));
+            check(!wolf.isTamed() && viewer.getInventory().getItemInMainHand().getAmount() == 1, "cocoa beans do not tame");
+            viewer.getInventory().setItemInMainHand(new ItemStack(Material.COOKIE, 2));
+            Bukkit.getPluginManager().callEvent(new PlayerInteractAtEntityEvent(viewer, hit, new Vector(0, .5, 0)));
+            check(wolf.isTamed() && viewer.equals(wolf.getOwner()), "cookie click tames via hitbox");
+            check(viewer.getInventory().getItemInMainHand().getAmount() == 1, "taming consumes exactly one cookie");
+            viewer.setGameMode(mode);
             viewer.getInventory().setItemInMainHand(new ItemStack(Material.WHEAT));
             Bukkit.getPluginManager().callEvent(new PlayerInteractEntityEvent(viewer, hit));
             check(wolf.getLoveModeTicks() > 0, "feed via hitbox");
             viewer.getInventory().setItemInMainHand(null);
             Bukkit.getPluginManager().callEvent(new PlayerInteractEntityEvent(viewer, hit));
             check(wolf.isSitting(), "sit via hitbox");
-            Bukkit.getPluginManager().callEvent(new PlayerInteractEntityEvent(viewer, wolf));
+            Bukkit.getPluginManager().callEvent(new PlayerInteractAtEntityEvent(viewer, wolf, new Vector(0, .5, 0)));
             check(!wolf.isSitting(), "stand via proxy");
             viewer.setSneaking(true);
             Bukkit.getPluginManager().callEvent(new PlayerInteractEntityEvent(viewer, hit));
