@@ -10,6 +10,21 @@ players see and play with the Long-Nose Monkey; nobody installs anything.
 | Java | Players who loaded the monkey resource pack get an animated display-entity model plus a clickable hitbox, and the wolf is hidden for them. A separate display anchor carries the model and hitbox, leaving the wolf’s seat free for the baby. The plugin serves the pack itself over HTTP. |
 | Clients without the pack | MCAI bots/camera on loopback, or anyone before the pack loads, see a plain wolf (never untextured boxes). |
 
+## Creature Studio spawn eggs
+
+Use `/creature give Alex Wrinkler 3` from the console or with `longnosemonkey.spawn`.
+Tab completes online players and loaded species. Use an ID or a unique display name
+(case-insensitive, spaces allowed without quotes). IDs take precedence. Count defaults
+to 1 and must be 1–64. For names ending in a number, use the ID to avoid confusion
+with the count. Offline players, unknown or ambiguous names, invalid counts and
+insufficient space are reported without giving a partial stack or dropping items.
+
+Right-click a block with the named egg. Receiving one grants no permissions: use
+requires `longnosemonkey.spawn` or Creative mode. A successful non-Creative use
+consumes one. Eggs remember the species ID, not the label; if the pack is missing,
+the egg stays in hand and nothing spawns. Dispensers cannot use Studio eggs.
+`/creature <id>` still spawns directly at the player.
+
 ## Gameplay (matches the Fabric mod)
 
 - **Wild:** 10 HP, skittish (flees players who sprint or walk at it unless they hold an apple or melon slice), tempted by apples and melon slices, panics when hit and never fights back.

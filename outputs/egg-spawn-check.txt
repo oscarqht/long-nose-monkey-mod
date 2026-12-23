@@ -1,0 +1,38 @@
+Isolated loopback Paper, headless Alex. Spatial-Paper.zip test copy: glider named Wrinkler, two species named Twin. Console: /creature give Alex Wrinkler 3. Probe dispatches RIGHT_CLICK_BLOCK via Paper, checks inventory and entity PDC. Missing species simulated with an unregistered egg ID.
+8f2aedbbf4eebb0b58d52e734a5b5f7eb5672774de2ef5fac54cad2aac55181e  paper-plugin/build/libs/long-nose-monkey-paper-1.1.0.jar
+[17:40:42 INFO]: [bootstrap] Loading Paper 26.3-277-ver/26.3@1f0289c (2026-12-12T21:58:22Z) for Minecraft 26.3
+ - EggProbe (1.0), LongNoseMonkey (1.1.0)
+[17:40:47 INFO]: [LongNoseMonkey] Loaded Studio pack eggs.zip: [sentinel, skipper, gecko, glider, minnow]
+[17:40:47 INFO]: [EggProbe] Loading server plugin EggProbe v1.0
+[17:40:50 INFO]: [EggProbe] Enabling EggProbe v1.0
+[17:40:52 INFO]: System chat: Alex joined the game
+[17:40:52 INFO]: [EggProbe] PASS player and species completion
+[17:40:52 INFO]: Player is not online: Offline
+[17:40:52 INFO]: [EggProbe] PASS no grant: Offline glider
+[17:40:52 INFO]: Ambiguous species: Twin. Use an ID: [sentinel, minnow]
+[17:40:52 INFO]: [EggProbe] PASS no grant: Alex Twin
+[17:40:52 INFO]: Unknown species: missing. Use a loaded ID or name and optional count (1–64).
+[17:40:52 INFO]: [EggProbe] PASS no grant: Alex missing
+[17:40:52 INFO]: Count must be an integer from 1 to 64.
+[17:40:52 INFO]: [EggProbe] PASS no grant: Alex glider 0
+[17:40:52 INFO]: Count must be an integer from 1 to 64.
+[17:40:52 INFO]: [EggProbe] PASS no grant: Alex glider 65
+[17:40:52 INFO]: Count must be an integer from 1 to 64.
+[17:40:52 INFO]: [EggProbe] PASS no grant: Alex glider xyz
+[17:40:52 INFO]: Not enough inventory space for Alex. No eggs given.
+[17:40:52 INFO]: [EggProbe] PASS full inventory
+[17:40:52 INFO]: Gave 3 x Wrinkler Spawn Egg to Alex.
+[17:40:52 INFO]: [EggProbe] PASS 3 Wrinkler Spawn Eggs; stable ID glider
+[17:40:52 INFO]: [EggProbe] PASS vanilla use cancelled
+[17:40:52 INFO]: [EggProbe] PASS unprivileged survival denied, no consumption
+[17:40:52 INFO]: [EggProbe] PASS Creative alone cannot give
+[17:40:52 INFO]: [EggProbe] PASS vanilla use cancelled
+[17:40:52 INFO]: [EggProbe] PASS Creative use without consumption
+[17:40:52 INFO]: [EggProbe] PASS vanilla use cancelled
+[17:40:52 INFO]: [EggProbe] PASS Survival 3 -> 2; both spawned entities carry longnosemonkey:studio=glider
+[17:40:52 INFO]: [EggProbe] PASS vanilla use cancelled
+[17:40:52 INFO]: [EggProbe] PASS missing ID: no wolf or consumption
+[17:40:52 INFO]: [EggProbe] PASS permitted player by ID default count 1
+[17:40:52 INFO]: [EggProbe] EGG_CHECK_COMPLETE
+[17:40:52 INFO]: Stopping server
+[17:40:52 INFO]: [EggProbe] Disabling EggProbe v1.0

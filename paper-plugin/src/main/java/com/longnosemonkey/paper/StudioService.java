@@ -45,11 +45,10 @@ final class StudioService implements Listener {
     }
     void enable(Viewers viewers) {
         this.viewers = viewers;
-        plugin.getCommand("creature").setExecutor((sender, cmd, label, args) -> {
-            if (sender instanceof Player p && args.length == 1 && specs.containsKey(args[0])) spawn(p.getLocation(), specs.get(args[0]), false);
-            else sender.sendMessage("/creature " + String.join(" | ", specs.keySet()));
-            return true;
-        });
+        var eggs = new StudioEggs(plugin, specs, (loc, spec) -> spawn(loc, spec, false));
+        plugin.getCommand("creature").setExecutor(eggs);
+        // Old eggs must still be intercepted when the last pack is removed.
+        Bukkit.getPluginManager().registerEvents(eggs, plugin);
         if (specs.isEmpty()) return;
         Bukkit.getPluginManager().registerEvents(this, plugin);
         for (World w : Bukkit.getWorlds()) w.getEntitiesByClass(Wolf.class).forEach(this::track);
