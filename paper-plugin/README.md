@@ -19,9 +19,10 @@ to 1 and must be 1–64. For names ending in a number, use the ID to avoid confu
 with the count. Offline players, unknown or ambiguous names, invalid counts and
 insufficient space are reported without giving a partial stack or dropping items.
 
-Right-click a block with the named egg. Receiving one grants no permissions: use
-requires `longnosemonkey.spawn` or Creative mode. A successful non-Creative use
-consumes one. Eggs remember the species ID, not the label; if the pack is missing,
+Any player can right-click a block with a Studio egg. Only the commands require
+`longnosemonkey.spawn`; holding an egg grants no command permissions. A successful
+spawn consumes one egg unless the player is in Creative mode.
+Eggs remember the species ID, not the label; if the pack is missing,
 the egg stays in hand and nothing spawns. Dispensers cannot use Studio eggs.
 `/creature <id>` still spawns directly at the player.
 

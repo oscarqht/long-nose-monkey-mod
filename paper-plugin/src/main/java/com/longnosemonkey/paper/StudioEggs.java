@@ -40,7 +40,7 @@ final class StudioEggs implements TabExecutor, Listener {
         this.spawn = spawn;
     }
 
-    // Paper checks longnosemonkey.spawn on the command, independently of Creative egg use.
+    // Paper checks longnosemonkey.spawn on the command, not on Studio egg use.
     @Override public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
         if (sender instanceof Player p && args.length == 1 && specs.containsKey(args[0])) {
             spawn.apply(p.getLocation(), specs.get(args[0]));
@@ -161,10 +161,6 @@ final class StudioEggs implements TabExecutor, Listener {
         if (denied || event.getAction() != Action.RIGHT_CLICK_BLOCK || clicked == null
             || clicked.getType() == Material.SPAWNER || clicked.getType() == Material.TRIAL_SPAWNER) return;
         Player player = event.getPlayer();
-        if (!SpawnEggs.mayUse(player)) {
-            player.sendMessage("Using this egg requires spawn permission or Creative mode.");
-            return;
-        }
         Spec spec = specs.get(id);
         if (spec == null) {
             player.sendMessage("Species no longer loaded: " + id);
