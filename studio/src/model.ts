@@ -3,6 +3,7 @@ import { capabilityCatalog } from "./capabilities";
 import { engine, trigger, sampleTrack, visualMovementHop } from "./engine";
 import { z } from "zod";
 import tamingItems from "./taming-items.json";
+import { collarRow, hasCollar } from "./collar";
 const num = (a: number, b: number) => z.number().min(a).max(b);
 const vec = (v: z.ZodNumber) => z.tuple([v, v, v]);
 const id = z.string().regex(/^[a-z][a-z0-9_]{0,30}$/);
@@ -45,6 +46,7 @@ const part = z.strictObject({
   size: vec(num(1, 24).int()),
   color: num(0, 5).int(),
   motion: z.enum(["fixed", "head", "leg", "tail", "wing"]),
+  collar: z.boolean().optional(),
 });
 const modelParts = z
   .array(part)
@@ -359,13 +361,14 @@ export function sample(index = 0): Creature {
     temperament: "Neutral",
   });
 }
-export function pixels(c: Creature) {
+export function pixels(c: Creature, collarRgb?: number) {
   const data = new Uint8Array(256 * 512 * 4);
+  const collar = hasCollar(c);
+  const palette = c.colors.map((hex) => parseInt(hex.slice(1), 16));
   for (let i = 0; i < 131072; i++) {
-    const color = parseInt(
-        c.colors[Math.floor(i / 16384)]?.slice(1) ?? "000000",
-        16,
-      ),
+    const row = Math.floor(i / 16384);
+    if (collar && row === collarRow && collarRgb === undefined) continue;
+    const color = (row === collarRow ? collarRgb : palette[row]) ?? 0,
       d = (((Math.imul(i + 37, 2654435761) >>> 25) % 9) - 4) * 3;
     for (let j = 0; j < 3; j++)
       data[4 * i + j] = Math.max(

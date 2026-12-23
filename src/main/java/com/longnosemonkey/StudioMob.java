@@ -8,6 +8,11 @@ import net.fabricmc.fabric.api.biome.v1.*;
 import net.fabricmc.fabric.api.object.builder.v1.entity.FabricDefaultAttributeRegistry;
 import net.minecraft.core.Registry;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.component.DataComponents;
+import net.minecraft.tags.ItemTags;
+import net.minecraft.world.item.DyeColor;
+import net.minecraft.world.level.storage.ValueInput;
+import net.minecraft.world.level.storage.ValueOutput;
 import net.minecraft.tags.FluidTags;
 import org.joml.Vector3d;
 import net.minecraft.core.particles.ParticleTypes;
@@ -77,9 +82,20 @@ public final class StudioMob extends WildlifeAnimal {
 
     private final CreatureEngine.Controller controller;
     private static final EntityDataAccessor<Integer> ACTION = SynchedEntityData.defineId(StudioMob.class, EntityDataSerializers.INT);
+    private static final EntityDataAccessor<Integer> COLLAR = SynchedEntityData.defineId(StudioMob.class, EntityDataSerializers.INT);
     @Override protected void defineSynchedData(SynchedEntityData.Builder builder) {
         super.defineSynchedData(builder);
         builder.define(ACTION, 0);
+        builder.define(COLLAR, DyeColor.RED.getId());
+    }
+    public DyeColor collarColor() { return DyeColor.byId(entityData.get(COLLAR)); }
+    @Override protected void addAdditionalSaveData(ValueOutput output) {
+        super.addAdditionalSaveData(output);
+        if (spec().hasCollar()) output.store("StudioCollar", DyeColor.LEGACY_ID_CODEC, collarColor());
+    }
+    @Override protected void readAdditionalSaveData(ValueInput input) {
+        super.readAdditionalSaveData(input);
+        entityData.set(COLLAR, input.read("StudioCollar", DyeColor.LEGACY_ID_CODEC).orElse(DyeColor.RED).getId());
     }
     private final FabricDriver driver;
     private CreatureEngine.Phase phase;
@@ -278,6 +294,16 @@ public final class StudioMob extends WildlifeAnimal {
                 setTarget(null);
             }
             return InteractionResult.SUCCESS;
+        }
+        if (isTame() && isOwnedBy(player) && spec().hasCollar() && stack.is(ItemTags.DYES)) {
+            DyeColor dye = stack.get(DataComponents.DYE);
+            if (dye != null && dye != collarColor()) {
+                if (!level().isClientSide()) {
+                    entityData.set(COLLAR, dye.getId());
+                    stack.consume(1, player);
+                }
+                return InteractionResult.SUCCESS;
+            }
         }
         if (isOwnedBy(player) && stack.isEmpty()) {
             if (!level().isClientSide()) {

@@ -7,6 +7,9 @@ import com.longnosemonkey.CreatureEngine.State;
 import com.longnosemonkey.CreatureRig;
 import com.longnosemonkey.CreaturePack.Spec;
 import io.papermc.paper.event.player.PrePlayerAttackEntityEvent;
+import io.papermc.paper.datacomponent.DataComponentTypes;
+import io.papermc.paper.datacomponent.item.CustomModelData;
+import com.longnosemonkey.paper.pack.PackGenerator;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 import org.bukkit.*;
@@ -29,7 +32,7 @@ final class StudioService implements Listener {
     private final Map<UUID, Wolf> targets = new HashMap<>();
     private Viewers viewers;
     interface Publisher { void push(UUID uuid, int id, ViewState state); }
-    record ViewState(boolean baby, State playback) { }
+    record ViewState(boolean baby, State playback, int collar) { }
     private Publisher publisher;
     private final Map<UUID, ViewState> states = new ConcurrentHashMap<>();
     private record Rig(Wolf wolf, Map<String, ItemDisplay> displays, Map<String, org.joml.Matrix4f> lastPose, Interaction hit, boolean customBaby, Spec model, CreatureRig joints, StudioController controller) { }
@@ -64,7 +67,7 @@ final class StudioService implements Listener {
             w.getAttribute(Attribute.MAX_HEALTH).setBaseValue(s.health());
             w.getAttribute(Attribute.MOVEMENT_SPEED).setBaseValue(s.speed());
             w.setHealth(s.health());
-            states.putIfAbsent(w.getUniqueId(), new ViewState(baby, null));
+            states.putIfAbsent(w.getUniqueId(), new ViewState(baby, null, collar(w, s)));
             species.put(w.getUniqueId(), s.id());
         });
     }
@@ -79,7 +82,7 @@ final class StudioService implements Listener {
     }
     @EventHandler public void added(EntityAddToWorldEvent e) {
         if (e.getEntity() instanceof Wolf w && spec(w)!=null) {
-            states.putIfAbsent(w.getUniqueId(), new ViewState(!w.isAdult(), null));
+            states.putIfAbsent(w.getUniqueId(), new ViewState(!w.isAdult(), null, collar(w, spec(w))));
             species.put(w.getUniqueId(), spec(w).id());
             Bukkit.getScheduler().runTask(plugin, () -> { if (w.isValid()) track(w); });
         }
@@ -88,7 +91,7 @@ final class StudioService implements Listener {
         Spec s = spec(w);
         if (s == null || rigs.containsKey(w.getUniqueId())) return;
         boolean baby = !w.isAdult();
-        states.putIfAbsent(w.getUniqueId(), new ViewState(baby, null));
+        states.putIfAbsent(w.getUniqueId(), new ViewState(baby, null, collar(w, s)));
         species.put(w.getUniqueId(), s.id());
         boolean customBaby = baby && s.babyParts() != null;
         var model = s.modelForAge(customBaby);
@@ -103,8 +106,19 @@ final class StudioService implements Listener {
         targets.put(hit.getUniqueId(), w);
         Bukkit.getOnlinePlayers().forEach(p -> show(p, rig));
     }
+    // Geyser and Java item definitions both reserve 0 for a hidden collar.
+    private static int collar(Wolf w, Spec s) {
+        return w.isTamed() && s.hasCollar() ? w.getCollarColor().ordinal() + 1 : 0;
+    }
+    @SuppressWarnings("UnstableApiUsage")
+    private static void setCollar(ItemStack item, int collar) {
+        if (collar == 0) item.unsetData(DataComponentTypes.CUSTOM_MODEL_DATA);
+        else item.setData(DataComponentTypes.CUSTOM_MODEL_DATA, CustomModelData.customModelData()
+            .addFlag(true).addColor(Color.fromRGB(PackGenerator.DYE_RGB[collar - 1])).build());
+    }
     private Map<String, ItemDisplay> displays(Wolf w, Spec s, boolean customBaby) {
         var displays = new LinkedHashMap<String, ItemDisplay>();
+        int collar = collar(w, s);
         for (var part : s.parts()) {
             if (part.parent() != null && part.motion().equals("fixed") && s.animations().stream().noneMatch(c -> c.track(part.id()) != null)) continue;
             String model = s.id() + (customBaby ? "/baby/" : "/") + part.id();
@@ -117,6 +131,7 @@ final class StudioService implements Listener {
                 d.setItemDisplayTransform(ItemDisplay.ItemDisplayTransform.NONE);
                 ItemStack item = new ItemStack(Material.PAPER);
                 item.editMeta(meta -> meta.setItemModel(new NamespacedKey("studio", model)));
+                if (collar != 0) setCollar(item, collar);
                 d.setItemStack(item);
             });
             displays.put(part.id(), display);
@@ -145,7 +160,10 @@ final class StudioService implements Listener {
             boolean changeModel = customBaby != r.customBaby;
             // Keep the legacy display cadence except for fast vertical hitbox changes.
             boolean hopping = s.engine().trees() || w.isInsideVehicle() || s.engine().directed() || s.engine().movement() != null || !s.engine().events().isEmpty() || !s.animations().isEmpty();
-            if (!fullTick && !hopping && !changeModel) {
+            int collar = collar(w, s);
+            var previous = states.get(w.getUniqueId());
+            boolean changeCollar = previous == null || previous.collar() != collar;
+            if (!fullTick && !hopping && !changeModel && !changeCollar) {
                 r.controller.update(w, w.isSitting(), 0);
                 continue;
             }
@@ -165,13 +183,21 @@ final class StudioService implements Listener {
             if (s.engine().hopOnly() || w.isInsideVehicle()) speed = 0;
             var playback = r.controller.update(w, w.isSitting(), speed);
             if (!w.isValid() || rigs.get(w.getUniqueId()) != r) continue;
-            if (publisher != null) publisher.push(w.getUniqueId(), w.getEntityId(), new ViewState(baby, r.controller.state()));
+            var view = new ViewState(baby, r.controller.state(), collar);
+            if (publisher != null) publisher.push(w.getUniqueId(), w.getEntityId(), view);
+            else states.put(w.getUniqueId(), view);
             if (changeModel) {
                 var model = s.modelForAge(customBaby);
                 r.displays.values().forEach(Entity::remove);
                 r = new Rig(w, displays(w, model, customBaby), new HashMap<>(), r.hit,
                     customBaby, model, new CreatureRig(model), r.controller);
                 rigs.put(w.getUniqueId(), r);
+            } else if (changeCollar) {
+                for (ItemDisplay display : r.displays.values()) {
+                    ItemStack item = display.getItemStack();
+                    setCollar(item, collar);
+                    display.setItemStack(item);
+                }
             }
             var poses = StudioPose.transforms(r.model, r.joints, w.getTicksLived(), scale, w.isSitting(), speed, playback);
             for (var entry : r.displays.entrySet()) {
@@ -234,6 +260,14 @@ final class StudioService implements Listener {
         var item = player.getInventory().getItemInMainHand();
         var s = spec(w);
         var rig = rigs.get(w.getUniqueId());
+        int dye = MonkeyRules.dyeId(item.getType().getKey().getKey());
+        if (dye >= 0 && w.isTamed() && s.hasCollar() && player.getUniqueId().equals(w.getOwnerUniqueId())) {
+            if (dye != w.getCollarColor().ordinal()) {
+                w.setCollarColor(DyeColor.values()[dye]);
+                if (player.getGameMode() != GameMode.CREATIVE) item.subtract();
+            }
+            return;
+        }
         if (!w.isTamed() && item.getType()==Material.matchMaterial(s.tame())) {
             w.setOwner(player);
             w.setTarget(null);

@@ -1126,27 +1126,56 @@ export default function Studio() {
                       ))}
                     </select>
                   </label>
-                  <label>Material</label>
-                  <div className="row">
-                    {c.colors.map((x, i) => (
-                      <button
-                        key={i}
-                        title={x}
-                        style={{
-                          background: x,
-                          width: "16%",
-                          outline: p.color === i ? "2px solid var(--text)" : "",
-                        }}
-                        onClick={() =>
-                          editParts((parts) =>
-                            parts.map((y) =>
-                              y === p ? { ...p, color: i } : y,
-                            ),
-                          )
-                        }
-                      />
-                    ))}
-                  </div>
+                  <label>
+                    <input
+                      type="checkbox"
+                      checked={p.collar ?? false}
+                      style={{
+                        width: "auto",
+                        margin: "0 6px 0 0",
+                        verticalAlign: "middle",
+                      }}
+                      onChange={(e) => {
+                        const collar = e.target.checked || undefined;
+                        editParts((parts) =>
+                          parts.map((x) => (x === p ? { ...p, collar } : x)),
+                        );
+                      }}
+                    />{" "}
+                    Show as a dyeable collar when tamed
+                  </label>
+                  {p.collar ? (
+                    <small>
+                      {c.tame === "none"
+                        ? "Choose a taming item in Behavior so this collar can appear in-game."
+                        : "Preview shows the default red. In-game, the owner can change it with a dye."}
+                    </small>
+                  ) : (
+                    <>
+                      <label>Material</label>
+                      <div className="row">
+                        {c.colors.map((x, i) => (
+                          <button
+                            key={i}
+                            title={x}
+                            style={{
+                              background: x,
+                              width: "16%",
+                              outline:
+                                p.color === i ? "2px solid var(--text)" : "",
+                            }}
+                            onClick={() =>
+                              editParts((parts) =>
+                                parts.map((y) =>
+                                  y === p ? { ...p, color: i } : y,
+                                ),
+                              )
+                            }
+                          />
+                        ))}
+                      </div>
+                    </>
+                  )}
                 </div>
               )}
             </>
