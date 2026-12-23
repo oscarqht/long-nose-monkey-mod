@@ -1,0 +1,9 @@
+version: 1
+title: Creature packs
+description: Paper + Geyser ZIPs exported from Creature Studio.
+upload:
+  directory: packs
+  requiredEntries:
+    - creatures.json
+    - studio-java.zip
+    - studio-geyser.zip

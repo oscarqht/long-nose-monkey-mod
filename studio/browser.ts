@@ -1024,6 +1024,13 @@ async function run() {
     await title("New chat");
     await click("Export pack");
     await shot("export");
+    const loaderDownload = page.waitForEvent("download");
+    await click("Paper plugin JAR");
+    const loader = await loaderDownload;
+    const jar = unzipSync(readFileSync(await loader.path()));
+    assert.ok(jar["mcai-settings.yml"]);
+    const version = strFromU8(jar["plugin.yml"]).match(/^version: ['"]?([\d.]+)/m)?.[1];
+    assert.ok(version && loader.suggestedFilename().startsWith(`LongNoseMonkey-${version}-`));
     for (const name of ["Paper + Geyser", "Fabric", "Bedrock"]) {
       const promise = page.waitForEvent("download");
       await click(name);
